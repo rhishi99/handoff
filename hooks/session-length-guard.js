@@ -1,0 +1,454 @@
+"use strict";
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { loadConfig, isAllowedHandoffPath } = require("./lib/config");
+
+const CHUNK_BYTES = 400000;
+const MAX_SCAN_BYTES = 16 * 1024 * 1024;
+const STATE_DIR = path.join(os.tmpdir(), "claude-handoff-state");
+const STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+const SIMPLE_SHELL_CMDS = new Set([
+  "head", "tail", "ls", "dir", "cut", "wc", "date", "pwd",
+  "ps", "kill", "taskkill", "tasklist", "echo", "true",
+]);
+
+const SAFE_GIT_SUBCMDS = new Set([
+  "status", "diff", "log", "show", "rev-parse", "add", "commit",
+  "branch", "worktree", "stash",
+]);
+
+const DANGEROUS_GIT_FLAGS = [
+  /^-c$/, /^-c=/, /^--exec-path/, /^--upload-pack/, /^--receive-pack/,
+  /^--git-dir/, /^--work-tree/, /^--config-env/, /^--paginate/,
+];
+
+const DANGEROUS_BRANCH_FLAGS = new Set([
+  "-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy", "--force",
+]);
+
+function safeSessionId(sid) {
+  return String(sid || "default").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 128) || "default";
+}
+
+function pruneOldState() {
+  try {
+    const now = Date.now();
+    for (const name of fs.readdirSync(STATE_DIR)) {
+      const full = path.join(STATE_DIR, name);
+      try {
+        if (now - fs.statSync(full).mtimeMs > STATE_TTL_MS) {
+          fs.unlinkSync(full);
+        }
+      } catch {}
+    }
+  } catch {}
+}
+
+function markAt(n, config) {
+  const marks = [config.warnTokens, config.wrapTokens, config.blockTokens];
+  return n <= marks.length
+    ? marks[n - 1]
+    : marks[marks.length - 1] + (n - marks.length) * config.stepTokens;
+}
+
+function usageTokensFromLine(lineBuf) {
+  if (!lineBuf || lineBuf.length === 0) return null;
+  if (lineBuf.indexOf('"usage"') === -1) return null;
+  try {
+    const d = JSON.parse(lineBuf.toString("utf8"));
+    const u = d && d.message && d.message.usage;
+    if (d.type !== "assistant" || !u) return null;
+    return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+  } catch {
+    return null;
+  }
+}
+
+function lastContextTokens(file) {
+  const size = fs.statSync(file).size;
+  if (size <= 0) return 0;
+  const fd = fs.openSync(file, "r");
+  try {
+    let pos = size;
+    let scanned = 0;
+    let carry = Buffer.alloc(0);
+
+    while (pos > 0 && scanned < MAX_SCAN_BYTES) {
+      const readLen = Math.min(CHUNK_BYTES, pos);
+      pos -= readLen;
+      scanned += readLen;
+
+      const chunk = Buffer.alloc(readLen);
+      fs.readSync(fd, chunk, 0, readLen, pos);
+      const buf = carry.length > 0 ? Buffer.concat([chunk, carry]) : chunk;
+
+      // Split on raw 0x0A byte so multi-byte UTF-8 sequences are never corrupted.
+      let end = buf.length;
+      while (end > 0) {
+        const nl = buf.lastIndexOf(0x0a, end - 1);
+        if (nl === -1) {
+          if (pos === 0) {
+            const tokens = usageTokensFromLine(buf.subarray(0, end));
+            if (tokens !== null) return tokens;
+          } else {
+            carry = buf.subarray(0, end);
+          }
+          break;
+        }
+        const line = buf.subarray(nl + 1, end);
+        const tokens = usageTokensFromLine(line);
+        if (tokens !== null) return tokens;
+        end = nl;
+        if (end === 0 && pos > 0) carry = Buffer.alloc(0);
+      }
+      if (pos === 0) break;
+    }
+    return 0;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// Splits command string into segments on unquoted &&, ||, ;, |, \n.
+// Returns null on unmatched quotes or forbidden command/process substitution.
+function splitSafeSegments(raw) {
+  const segments = [];
+  let cur = "";
+  let quote = null; // "'" | '"' | null
+
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const next = raw[i + 1];
+
+    if (quote === "'") {
+      cur += ch;
+      if (ch === "'") quote = null;
+      continue;
+    }
+
+    if (quote === '"') {
+      if (ch === "\\" && next !== undefined) {
+        cur += ch + next;
+        i++;
+        continue;
+      }
+      if ((ch === "$" && next === "(") || ch === "`") return null;
+      cur += ch;
+      if (ch === '"') quote = null;
+      continue;
+    }
+
+    // Outside quotes
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    if (ch === "`") return null;
+    if ((ch === "$" || ch === "@" || ch === "<" || ch === ">") && next === "(") return null;
+    if (ch === "{" || ch === "}") return null;
+
+    if (ch === ";" || ch === "\n") {
+      segments.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    if (ch === "|") {
+      if (next === "|") i++;
+      segments.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    if (ch === "&") {
+      if (next === "&") {
+        segments.push(cur.trim());
+        cur = "";
+        i++;
+        continue;
+      }
+      // Allow fd dup like 2>&1 / 1>&2 / >&2, reject bare background/PowerShell call operator '&'
+      const prev = cur[cur.length - 1];
+      if (prev === ">") {
+        cur += ch;
+        continue;
+      }
+      return null;
+    }
+
+    cur += ch;
+  }
+
+  if (quote !== null) return null;
+  segments.push(cur.trim());
+  return segments.filter(Boolean);
+}
+
+function tokenizeSegment(seg) {
+  const tokens = [];
+  let cur = "";
+  let quote = null;
+  let started = false;
+
+  for (let i = 0; i < seg.length; i++) {
+    const ch = seg[i];
+    const next = seg[i + 1];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else cur += ch;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === "\\" && next !== undefined) {
+        cur += next;
+        i++;
+      } else if (ch === '"') {
+        quote = null;
+      } else {
+        cur += ch;
+      }
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (started) {
+        tokens.push(cur);
+        cur = "";
+        started = false;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      started = true;
+      continue;
+    }
+    cur += ch;
+    started = true;
+  }
+  if (quote !== null) return null;
+  if (started) tokens.push(cur);
+  return tokens;
+}
+
+function isAllowedRedirectTarget(target, config) {
+  if (!target) return false;
+  const lower = target.toLowerCase();
+  if (target === "/dev/null" || lower === "nul" || lower === "$null") return true;
+  return isAllowedHandoffPath(target, config);
+}
+
+function stripAndValidateRedirects(tokens, config) {
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (/^\d?>&\d$/.test(t)) continue;
+    const match = t.match(/^(?:\d*)(>>?\|?)(.*)$/);
+    if (match) {
+      const target = match[2] || tokens[++i];
+      if (!isAllowedRedirectTarget(target, config)) return null;
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
+
+function isSafeGitArgs(args) {
+  if (args.length === 0) return false;
+  for (const a of args) {
+    if (DANGEROUS_GIT_FLAGS.some((re) => re.test(a))) return false;
+  }
+  const sub = args[0];
+  if (!SAFE_GIT_SUBCMDS.has(sub)) return false;
+  if (sub === "worktree" || sub === "stash") {
+    return args[1] === "list";
+  }
+  if (sub === "branch") {
+    return args.slice(1).every((a) => !DANGEROUS_BRANCH_FLAGS.has(a));
+  }
+  return true;
+}
+
+function isSafeMkdirArgs(args, config) {
+  const targets = args.filter((a) => !a.startsWith("-"));
+  return targets.length > 0 && targets.every((t) => isAllowedHandoffPath(t, config));
+}
+
+function isSafeShellCommand(rawCommand, config) {
+  if (typeof rawCommand !== "string" || !rawCommand.trim()) return false;
+  const segments = splitSafeSegments(rawCommand);
+  if (!segments || segments.length === 0) return false;
+
+  const extra = new Set((config.extraShell || []).map((s) => s.toLowerCase()));
+
+  for (const seg of segments) {
+    const rawTokens = tokenizeSegment(seg);
+    if (!rawTokens || rawTokens.length === 0) return false;
+    const tokens = stripAndValidateRedirects(rawTokens, config);
+    if (!tokens || tokens.length === 0) return false;
+
+    let idx = 0;
+    if (extra.has(tokens[idx].toLowerCase())) {
+      idx++;
+      if (idx >= tokens.length) continue;
+    }
+
+    const cmd = tokens[idx].toLowerCase();
+    const args = tokens.slice(idx + 1);
+
+    if (cmd === "git") {
+      if (!isSafeGitArgs(args)) return false;
+      continue;
+    }
+    if (cmd === "mkdir") {
+      if (!isSafeMkdirArgs(args, config)) return false;
+      continue;
+    }
+    if (SIMPLE_SHELL_CMDS.has(cmd)) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+function isHandoffWork(tool, inp, config) {
+  if (/^(TaskStop|ToolSearch|AskUserQuestion|SendUserFile)$/.test(tool)) return true;
+  if (tool === "Skill") return inp.skill === "handoff" || inp.skill === "handoff:handoff";
+  if (/^(Read|Write|Edit|Glob|Grep)$/.test(tool)) {
+    return isAllowedHandoffPath(inp.file_path || inp.path || "", config);
+  }
+  if (/^(Bash|PowerShell)$/.test(tool)) {
+    return isSafeShellCommand(inp.command || "", config);
+  }
+  return false;
+}
+
+function main() {
+  let raw = "";
+  process.stdin.on("data", (d) => (raw += d));
+  process.stdin.on("end", () => {
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      process.exit(0);
+    }
+    if (!data || typeof data !== "object") process.exit(0);
+
+    const transcript = data.transcript_path;
+    const sid = safeSessionId(data.session_id);
+    const event = data.hook_event_name || "UserPromptSubmit";
+    if (!transcript || !data.session_id || !fs.existsSync(transcript)) process.exit(0);
+
+    const config = loadConfig({ cwd: data.cwd, env: process.env });
+
+    let ctx = 0;
+    try {
+      ctx = lastContextTokens(transcript);
+    } catch {
+      process.exit(0);
+    }
+
+    const overrideFile = path.join(STATE_DIR, `${sid}.override`);
+    const stateFile = path.join(STATE_DIR, `${sid}.txt`);
+
+    if (event === "UserPromptSubmit" && /^\s*override length\b/i.test(data.prompt || "")) {
+      try {
+        fs.mkdirSync(STATE_DIR, { recursive: true });
+        pruneOldState();
+        const nextLimit = Math.max(ctx, config.blockTokens) + config.stepTokens;
+        fs.writeFileSync(overrideFile, String(nextLimit));
+        const nk = Math.round(nextLimit / 1000);
+        console.log(JSON.stringify({
+          systemMessage: `Session length limit extended to ${nk}k tokens for this session.`,
+          hookSpecificOutput: {
+            hookEventName: event,
+            additionalContext: `User extended the session length block limit to ${nk}k tokens.`,
+          },
+        }));
+      } catch {}
+      process.exit(0);
+    }
+
+    if (event === "PreToolUse") {
+      if (config.mode !== "block") process.exit(0);
+      let limit = config.blockTokens;
+      try {
+        limit = Math.max(limit, Number(fs.readFileSync(overrideFile, "utf8")) || 0);
+      } catch {}
+      if (ctx >= limit && !data.agent_id && !isHandoffWork(data.tool_name, data.tool_input || {}, config)) {
+        const k = Math.round(ctx / 1000);
+        const lk = Math.round(limit / 1000);
+        const stepK = Math.round(config.stepTokens / 1000);
+        console.log(JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: event,
+            permissionDecision: "deny",
+            permissionDecisionReason:
+              `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
+              `Only handoff work is allowed now: /handoff, files in ${config.handoffDir}/ or Claude project memory, safe git commands, and TaskStop. ` +
+              `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
+              `Only the user can extend it by typing "override length" (+${stepK}k).`,
+          },
+        }));
+      }
+      process.exit(0);
+    }
+
+    let bucket = 0;
+    while (ctx >= markAt(bucket + 1, config)) bucket++;
+    if (bucket < 1) process.exit(0);
+
+    let last = 0;
+    try {
+      last = parseInt(fs.readFileSync(stateFile, "utf8"), 10) || 0;
+    } catch {}
+    if (bucket <= last) process.exit(0);
+
+    try {
+      fs.mkdirSync(STATE_DIR, { recursive: true });
+      pruneOldState();
+      fs.writeFileSync(stateFile, String(bucket));
+    } catch {}
+
+    const k = Math.round(ctx / 1000);
+    const blockK = Math.round(config.blockTokens / 1000);
+    const stepK = Math.round(config.stepTokens / 1000);
+    const warnOnly = config.mode === "warn";
+
+    let sysMsg;
+    if (ctx >= config.blockTokens && !warnOnly) {
+      sysMsg = `SESSION LENGTH: context is ~${k}k tokens. Work is blocked except the handoff. Type /handoff, or "override length" for ${stepK}k more.`;
+    } else if (ctx >= config.wrapTokens) {
+      sysMsg = warnOnly
+        ? `SESSION LENGTH: context is ~${k}k tokens. Start no new work; run /handoff.`
+        : `SESSION LENGTH: context is ~${k}k tokens. Start no new work. Type /handoff now; work blocks at ${blockK}k.`;
+    } else {
+      sysMsg = warnOnly
+        ? `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then /handoff.`
+        : `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then /handoff. Work blocks at ${blockK}k.`;
+    }
+
+    console.log(JSON.stringify({
+      systemMessage: sysMsg,
+      hookSpecificOutput: {
+        hookEventName: event,
+        additionalContext:
+          `SESSION LENGTH: context is ~${k}k tokens (past ${Math.round(markAt(bucket, config) / 1000)}k). ` +
+          `Every turn re-reads all of it from cache, so each further call now costs ~${k}k input tokens. ` +
+          `Settle or record anything in flight, run the /handoff skill to save state to ${config.handoffDir}/, ` +
+          `and tell the user to start a fresh session. Do not silently keep going.`,
+      },
+    }));
+    process.exit(0);
+  });
+}
+
+if (require.main === module) {
+  main();
+}
+
+module.exports = { lastContextTokens, isSafeShellCommand, isHandoffWork, safeSessionId };

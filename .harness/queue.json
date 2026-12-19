@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "tasks": [
+    {
+      "id": "h1-config-resume",
+      "title": "Stable project root, layout fix, SessionStart-only resume",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Stable project root, layout fix, SessionStart-only resume. See docs/PLAN.md.",
+      "scope": [
+        "hooks/**",
+        "tests/**",
+        "scripts/install.js",
+        "examples/**"
+      ],
+      "touches": [
+        "scripts/install.js"
+      ],
+      "acceptance": [
+        "hooks/lib/config.js is renamed to hooks/handoff-config.js and every require, test and installer path is updated; hooks/lib is gone",
+        "loadConfig resolves the root from env.CLAUDE_PROJECT_DIR, then cwd, then process.cwd(); a test with cwd in a subfolder still allows <root>/.handoff/CURRENT.md",
+        "layout=default without an explicit handoffDir gives .handoff even if obsidian-memory exists; layout=obsidian gives obsidian-memory",
+        "PostCompact is removed from hooks/hooks.json, examples, scripts/install.js and tests; resume-pointer prints the pointer for SessionStart with source startup, resume, clear and compact",
+        "All hook tests clear inherited HANDOFF_* and CLAUDE_* variables from the child environment",
+        "node --test passes"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "h2-shell-gate",
+      "title": "Close shell gate bypasses and false denials",
+      "enabled": true,
+      "complexity": "complex",
+      "goal": "Close shell gate bypasses and false denials. See docs/PLAN.md.",
+      "scope": [
+        "hooks/session-length-guard.js",
+        "tests/session-length-guard.test.js"
+      ],
+      "touches": [
+        "hooks/session-length-guard.js",
+        "tests/session-length-guard.test.js"
+      ],
+      "acceptance": [
+        "Denied in tests: echo hi>src/app.js, echo hi >src/app.js, echo hi 2>src/x, git diff --output=src/a, git log --output src/a, git diff --ext-diff, git show --textconv, git commit --amend -m x, git branch -f main HEAD~1, git branch newname, git push, git reset --hard, git -c a=b log, echo $(id), unmatched quotes",
+        "Redirects are detected outside quotes even with no space before them; git commit -m \"a > b\" stays allowed",
+        "git branch is allowed only for listing (no args, -a, -r, -v, -vv, --show-current, --list)",
+        "Allowed in tests: git add .handoff/CURRENT.md && git commit -m \"handoff\", mkdir -p .handoff/logs, git status 2>&1 | head -5, and a redirect to a double-quoted absolute Windows path inside the handoff dir (backslashes kept; this case runs on win32 only)",
+        "The deny message names the absolute handoff dir and says to use git commit -m with a plain string",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h1-config-resume"
+      ]
+    },
+    {
+      "id": "h3-compaction",
+      "title": "Reset token count and warnings after compaction",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Reset token count and warnings after compaction. See docs/PLAN.md.",
+      "scope": [
+        "hooks/session-length-guard.js",
+        "tests/session-length-guard.test.js"
+      ],
+      "touches": [
+        "hooks/session-length-guard.js",
+        "tests/session-length-guard.test.js"
+      ],
+      "acceptance": [
+        "The backward transcript scan returns 0 when it meets a record with type system and subtype compact_boundary before any assistant usage; a test proves no block right after compaction",
+        "When the current bucket is lower than the stored bucket the stored value is lowered, so warnings fire again; a test covers warn, compact, warn again",
+        "Messages say /handoff:handoff when CLAUDE_PLUGIN_ROOT is set, otherwise /handoff",
+        "Any unexpected error in the hook exits 0 with no output, including a non-string cwd",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h2-shell-gate"
+      ]
+    },
+    {
+      "id": "h4-installer",
+      "title": "Installer never touches hooks it does not own",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Installer never touches hooks it does not own. See docs/PLAN.md.",
+      "scope": [
+        "scripts/install.js",
+        "tests/install.test.js"
+      ],
+      "touches": [
+        "scripts/install.js",
+        "tests/install.test.js"
+      ],
+      "acceptance": [
+        "Install and uninstall add or remove only handoff handlers inside a hook group; a test has a foreign handler and a matcher in the same group and both survive install, re-install and uninstall",
+        "Ownership matches the exact script file name, so my-session-length-guard.js is not matched",
+        "--project writes commands using $CLAUDE_PROJECT_DIR instead of an absolute path",
+        "An existing different SKILL.md or hook file is backed up before it is overwritten",
+        "--no-resume on a re-install removes an earlier resume handler; uninstall with nothing installed changes no files and makes no backup",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h1-config-resume"
+      ]
+    },
+    {
+      "id": "h5-packaging",
+      "title": "Installable plugin, skill text and manual snippet",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Installable plugin, skill text and manual snippet. See docs/PLAN.md.",
+      "scope": [
+        ".claude-plugin/**",
+        "hooks/hooks.json",
+        "skills/**",
+        "examples/**",
+        "tests/packaging.test.js"
+      ],
+      "touches": [
+        "hooks/hooks.json",
+        "tests/packaging.test.js"
+      ],
+      "acceptance": [
+        ".claude-plugin/marketplace.json has name handoff-marketplace, owner name rhishi99 and one plugin named handoff with source ./",
+        "plugin.json has repository https://github.com/rhishi99/handoff and the same version as package.json",
+        "The manual snippet uses $HOME, not ~, inside quotes",
+        "SKILL.md resolves the root as the directory the session started in, uses the same layout rules as hooks/handoff-config.js including .handoff/config.json, and prefers the Write tool over shell redirects",
+        "tests/packaging.test.js checks JSON validity, version match, that every script named in hooks.json exists, and the SKILL.md frontmatter",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h1-config-resume"
+      ]
+    },
+    {
+      "id": "h6-ci-docs",
+      "title": "CI, hygiene check and final README",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "CI, hygiene check and final README. See docs/PLAN.md.",
+      "scope": [
+        ".github/**",
+        "README.md",
+        "scripts/hygiene.js",
+        "tests/hygiene.test.js",
+        "package.json"
+      ],
+      "touches": [
+        "README.md",
+        "scripts/hygiene.js",
+        "tests/hygiene.test.js",
+        "package.json"
+      ],
+      "acceptance": [
+        ".github/workflows/test.yml runs node --test and node scripts/hygiene.js on ubuntu, windows and macos with Node 18 and 22, with permissions contents: read",
+        "scripts/hygiene.js scans git ls-files and fails on absolute user-home paths, email addresses other than noreply ones, UUID session ids, and tracked PRD.md, docs/superpowers or obsidian-memory files; it prints file and line; a test proves one hit and one clean run",
+        "README has working install steps for plugin, installer and manual modes, says SessionStart only (no PostCompact), drops the bootstrap status, fixes the layout tree, and states that the gate is a cost guard and not a security sandbox",
+        "README warns against using the plugin and the copied install together, and covers uninstall and override length",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h3-compaction",
+        "h4-installer",
+        "h5-packaging"
+      ]
+    }
+  ]
+}

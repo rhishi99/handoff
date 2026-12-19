@@ -1,0 +1,215 @@
+{
+  "policy": {
+    "bannedRoutes": [
+      "agy/gemini-*pro*",
+      "agy/gemini-*ultra*",
+      "agy/gemini-*xhigh*",
+      "claude/opus*",
+      "claude/fable*"
+    ],
+    "rules": [
+      "No paid external APIs, never a paid Gemini model."
+    ]
+  },
+  "workspace": {
+    "mode": "integration",
+    "dir": "C:/worktrees",
+    "integration": {
+      "path": "C:/worktrees/handoff-integration",
+      "branch": "harness/v0.1.0"
+    },
+    "setup": []
+  },
+  "gates": [
+    {
+      "name": "test",
+      "cmd": [
+        "node",
+        "--test"
+      ],
+      "timeoutSec": 300
+    }
+  ],
+  "scope": {
+    "allow": [
+      "hooks/**",
+      "skills/**",
+      "scripts/**",
+      "examples/**",
+      "tests/**",
+      "docs/**",
+      ".claude-plugin/**",
+      ".github/**",
+      "README.md",
+      "package.json"
+    ]
+  },
+  "draftCriteria": {
+    "route": "agy/gemini-4-hydrogen-high"
+  },
+  "schemaVersion": 1,
+  "sharpen": {
+    "mode": "off"
+  },
+  "parallel": 1,
+  "maxCycles": 3,
+  "continueOnFailure": true,
+  "commit": {
+    "enabled": true,
+    "push": false,
+    "message": "feat: {id} {title}"
+  },
+  "rules": "Read docs/PLAN.md first. Node >=18 stdlib only, CommonJS, zero dependencies. Write the failing test first. Smallest change that meets the acceptance list. Never weaken or delete a test except where the task names it. Tests use temp dirs only and never touch the real ~/.claude. LF line endings. No personal paths, names or session ids in any file.",
+  "routing": {
+    "plan": {
+      "light": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ]
+    },
+    "implement": {
+      "light": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ]
+    },
+    "test-write": {
+      "light": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ]
+    },
+    "summarize": {
+      "light": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ]
+    },
+    "orchestrate": {
+      "light": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ]
+    },
+    "monitor": {
+      "light": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ]
+    },
+    "review": {
+      "light": [
+        "codex/gpt-6-luna@medium",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "codex/gpt-6-luna@medium",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "codex/gpt-6-luna@medium",
+        "claude/sonnet@medium"
+      ]
+    },
+    "sharpen": {
+      "light": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ]
+    },
+    "ui-verify": {
+      "light": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "standard": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ],
+      "complex": [
+        "agy/gemini-4-hydrogen-medium",
+        "agy/gemini-4-hydrogen-high",
+        "claude/sonnet@medium"
+      ]
+    }
+  }
+}

@@ -1,0 +1,206 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+
+const HOOK = path.join(__dirname, "..", "hooks", "session-length-guard.js");
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-guard-test-"));
+test.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+
+let seq = 0;
+
+function makeSession(ctxTokens, { trailingBytes = 0, sessionId } = {}) {
+  const proj = path.join(tmpRoot, `proj-${++seq}`);
+  fs.mkdirSync(proj, { recursive: true });
+  const sid = sessionId || `s${process.pid}-${seq}`;
+  const transcript = path.join(tmpRoot, `tr-${seq}.jsonl`);
+  let content = JSON.stringify({
+    type: "assistant",
+    message: {
+      usage: {
+        input_tokens: ctxTokens,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+      },
+    },
+  }) + "\n";
+  if (trailingBytes > 0) {
+    // Huge user tool result appended after the last assistant turn
+    const big = "é".repeat(Math.ceil(trailingBytes / 2));
+    content += JSON.stringify({ type: "user", message: { content: big } }) + "\n";
+  }
+  fs.writeFileSync(transcript, content);
+
+  return {
+    proj,
+    run(event, extra = {}, env = {}) {
+      const r = spawnSync(process.execPath, [HOOK], {
+        input: JSON.stringify({
+          transcript_path: transcript,
+          session_id: sid,
+          hook_event_name: event,
+          cwd: proj,
+          ...extra,
+        }),
+        env: {
+          ...process.env,
+          CLAUDE_CODE_ENTRYPOINT: "cli",
+          HANDOFF_MODE: "",
+          HANDOFF_WARN_TOKENS: "",
+          HANDOFF_WRAP_TOKENS: "",
+          HANDOFF_BLOCK_TOKENS: "",
+          HANDOFF_STEP_TOKENS: "",
+          HANDOFF_EXTRA_SHELL: "",
+          HANDOFF_DIR: "",
+          TMP: tmpRoot,
+          TEMP: tmpRoot,
+          TMPDIR: tmpRoot,
+          ...env,
+        },
+        encoding: "utf8",
+      });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim() ? JSON.parse(r.stdout) : null;
+    },
+  };
+}
+
+const denied = (o) => o?.hookSpecificOutput?.permissionDecision === "deny";
+const bash = (command) => ({ tool_name: "Bash", tool_input: { command } });
+
+test("silent below 100k", () => {
+  assert.equal(makeSession(99000).run("PostToolUse"), null);
+});
+
+test("100k warns once with systemMessage and additionalContext", () => {
+  const s = makeSession(101000);
+  const out = s.run("PostToolUse");
+  assert.match(out.systemMessage, /101k/);
+  assert.match(out.hookSpecificOutput.additionalContext, /101k/);
+  assert.equal(s.run("PostToolUse"), null);
+});
+
+test("130k warning says no new work", () => {
+  const out = makeSession(131000).run("PostToolUse");
+  assert.match(out.systemMessage, /no new work/i);
+});
+
+test("no block at 149k, blocks normal work at 150k", () => {
+  assert.equal(makeSession(149000).run("PreToolUse", bash("npm test")), null);
+  const s = makeSession(150000);
+  for (const t of [
+    bash("npm test"),
+    bash("git status && npm test"),
+    bash("git status\nnpm test"),
+    { tool_name: "Read", tool_input: { file_path: path.join(s.proj, "src", "a.js") } },
+    { tool_name: "Read", tool_input: { file_path: path.join(s.proj, "src", "memory", "a.js") } },
+    { tool_name: "Write", tool_input: { file_path: path.join(s.proj, "app", "handoff", "x.js") } },
+    { tool_name: "Agent", tool_input: {} },
+    { tool_name: "Skill", tool_input: { skill: "other" } },
+  ]) {
+    assert.ok(denied(s.run("PreToolUse", t)), `expected deny for ${JSON.stringify(t)}`);
+  }
+});
+
+test("HANDOFF_MODE=warn never denies PreToolUse", () => {
+  const s = makeSession(180000);
+  assert.equal(s.run("PreToolUse", bash("npm test"), { HANDOFF_MODE: "warn" }), null);
+  const warn = s.run("PostToolUse", {}, { HANDOFF_MODE: "warn" });
+  assert.match(warn.systemMessage, /180k/);
+  assert.doesNotMatch(warn.systemMessage, /blocked/i);
+});
+
+test("150k allows handoff skill, plugin skill, files, and cleanup tools", () => {
+  const s = makeSession(160000);
+  const claudeMem = path.join(os.homedir(), ".claude", "projects", "p", "memory", "MEMORY.md");
+  for (const t of [
+    { tool_name: "Skill", tool_input: { skill: "handoff" } },
+    { tool_name: "Skill", tool_input: { skill: "handoff:handoff" } },
+    { tool_name: "TaskStop", tool_input: {} },
+    { tool_name: "ToolSearch", tool_input: {} },
+    { tool_name: "AskUserQuestion", tool_input: {} },
+    { tool_name: "SendUserFile", tool_input: {} },
+    { tool_name: "Write", tool_input: { file_path: path.join(s.proj, ".handoff", "CURRENT.md") } },
+    { tool_name: "Edit", tool_input: { file_path: claudeMem } },
+  ]) {
+    assert.equal(s.run("PreToolUse", t), null, `expected allow for ${JSON.stringify(t)}`);
+  }
+});
+
+test("hardened shell allowlist permits safe commands and blocks dangerous ones", () => {
+  const s = makeSession(160000);
+  const allowed = [
+    "git status",
+    "git add .handoff/CURRENT.md && git commit -m 'handoff: 2026-12-19'",
+    "git log -n 5 --oneline",
+    "git worktree list",
+    "git stash list",
+    "head -25 .handoff/CURRENT.md | cut -c1-80",
+    "echo ok > .handoff/CURRENT.md",
+    "echo ok 2>&1",
+    "mkdir -p .handoff/logs",
+    "tasklist",
+  ];
+  for (const cmd of allowed) {
+    assert.equal(s.run("PreToolUse", bash(cmd)), null, `expected allow: ${cmd}`);
+  }
+
+  const blocked = [
+    "git reset --hard",
+    "git push --force",
+    "git clean -fd",
+    "git -c core.pager=sh log",
+    "git branch -D main",
+    "echo evil > src/app.js",
+    "echo $(whoami)",
+    "echo `id`",
+    "cat <(ls)",
+    "customcli git status",
+    'git commit -m "unterminated',
+    "mkdir src/evil",
+    "& script.ps1",
+  ];
+  for (const cmd of blocked) {
+    assert.ok(denied(s.run("PreToolUse", bash(cmd))), `expected deny: ${cmd}`);
+  }
+
+  // HANDOFF_EXTRA_SHELL unlocks configured prefix
+  assert.equal(
+    s.run("PreToolUse", bash("customcli git status"), { HANDOFF_EXTRA_SHELL: "customcli" }),
+    null
+  );
+});
+
+test("backward chunked reader finds usage behind >500KB trailing tool output", () => {
+  const s = makeSession(165000, { trailingBytes: 600000 });
+  assert.ok(denied(s.run("PreToolUse", bash("npm test"))));
+});
+
+test("running subagents are never blocked", () => {
+  const s = makeSession(160000);
+  assert.equal(s.run("PreToolUse", { ...bash("npm test"), agent_id: "sub-1" }), null);
+});
+
+test("override length extends limit by 30k and confirms visibly", () => {
+  const s = makeSession(160000);
+  const reply = s.run("UserPromptSubmit", { prompt: "override length" });
+  assert.match(reply.systemMessage, /190k/);
+  assert.equal(s.run("PreToolUse", bash("npm test")), null);
+});
+
+test("headless sdk entrypoint blocks at 200k", () => {
+  const env = { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" };
+  assert.equal(makeSession(190000).run("PreToolUse", bash("npm test"), env), null);
+  assert.ok(denied(makeSession(200000).run("PreToolUse", bash("npm test"), env)));
+});
+
+test("fails open on malformed stdin and sanitizes session_id", () => {
+  const r = spawnSync(process.execPath, [HOOK], { input: "{bad", encoding: "utf8" });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.trim(), "");
+
+  const s = makeSession(160000, { sessionId: "../../escape/id" });
+  assert.ok(denied(s.run("PreToolUse", bash("npm test"))));
+});
