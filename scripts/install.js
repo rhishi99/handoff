@@ -10,9 +10,68 @@ const GUARD_NAME = "session-length-guard.js";
 const RESUME_NAME = "resume-pointer.js";
 const GUARD_EVENTS = ["UserPromptSubmit", "PostToolUse", "PreToolUse"];
 const RESUME_EVENTS = ["SessionStart"];
+const AGENTS = Object.freeze({
+  codex: Object.freeze({
+    label: "Codex CLI",
+    projectSkillDir: ".agents/skills/handoff",
+    docUrl: "https://developers.openai.com/codex/skills",
+  }),
+  gemini: Object.freeze({
+    label: "Gemini CLI",
+    projectSkillDir: ".gemini/skills/handoff",
+    docUrl: "https://geminicli.com/docs/cli/skills/",
+  }),
+  antigravity: Object.freeze({
+    label: "Antigravity",
+    projectSkillDir: ".agents/skills/handoff",
+    docUrl: "https://antigravity.google/docs/skills/",
+  }),
+  cursor: Object.freeze({
+    label: "Cursor",
+    projectSkillDir: ".cursor/skills/handoff",
+    docUrl: "https://docs.grok.com/build/agents-window/skills",
+  }),
+  opencode: Object.freeze({
+    label: "OpenCode",
+    projectSkillDir: ".opencode/skills/handoff",
+    docUrl: "https://opencode.ai/docs/skills",
+  }),
+  copilot: Object.freeze({
+    label: "GitHub Copilot",
+    projectSkillDir: ".github/skills/handoff",
+    docUrl: "https://docs.github.com/en/copilot/concepts/customizations/agent-skills",
+  }),
+});
+const VALID_AGENT_NAMES = Object.freeze(Object.keys(AGENTS));
+
+function formatValidAgents() {
+  return VALID_AGENT_NAMES.join(", ");
+}
+
+function parseAgentValue(raw) {
+  if (!raw || raw.startsWith("--")) {
+    console.error(`Missing value for --agent. Valid agents: ${formatValidAgents()}`);
+    process.exit(1);
+  }
+  const key = raw.toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(AGENTS, key)) {
+    console.error(
+      `Unknown or unverified agent: ${raw}. Valid agents: ${formatValidAgents()} (omit --agent for Claude Code)`
+    );
+    process.exit(1);
+  }
+  return key;
+}
 
 function parseArgs(argv) {
-  const opts = { project: false, dryRun: false, uninstall: false, noResume: false, target: null };
+  const opts = {
+    project: false,
+    dryRun: false,
+    uninstall: false,
+    noResume: false,
+    target: null,
+    agent: null,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--project") opts.project = true;
@@ -20,9 +79,11 @@ function parseArgs(argv) {
     else if (a === "--uninstall") opts.uninstall = true;
     else if (a === "--no-resume") opts.noResume = true;
     else if (a === "--target" && argv[i + 1]) opts.target = path.resolve(argv[++i]);
+    else if (a === "--agent") opts.agent = parseAgentValue(argv[++i]);
+    else if (a.startsWith("--agent=")) opts.agent = parseAgentValue(a.slice("--agent=".length));
     else if (a === "--help" || a === "-h") {
       console.log(
-        "Usage: node scripts/install.js [--project | --target <dir>] [--no-resume] [--dry-run] [--uninstall]"
+        `Usage: node scripts/install.js [--project | --target <dir>] [--agent <name>] [--no-resume] [--dry-run] [--uninstall]\nValid --agent values: ${formatValidAgents()} (omit --agent for Claude Code)`
       );
       process.exit(0);
     } else {
@@ -163,8 +224,39 @@ function removePath(p, dryRun) {
   fs.rmSync(p, { recursive: true, force: true });
 }
 
+function copyDir(srcDir, destDir, dryRun) {
+  const entries = fs.readdirSync(srcDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) copyDir(srcPath, destPath, dryRun);
+    else if (entry.isFile()) copyFile(srcPath, destPath, dryRun);
+  }
+}
+
+function handleAgentInstall(opts) {
+  const agent = AGENTS[opts.agent];
+  const projectRoot = opts.target || process.cwd();
+  const skillDest = path.join(projectRoot, ...agent.projectSkillDir.split("/"));
+
+  if (opts.uninstall) {
+    removePath(skillDest, opts.dryRun);
+    console.log(`Uninstalled handoff skill for ${agent.label} from ${skillDest}`);
+    return;
+  }
+
+  copyDir(path.join(REPO_ROOT, "skills", "handoff"), skillDest, opts.dryRun);
+  console.log(
+    `Installed handoff skill for ${agent.label} into ${skillDest} (note: token warnings and the gate work in Claude Code only)`
+  );
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.agent) {
+    handleAgentInstall(opts);
+    return;
+  }
   const target = resolveTarget(opts);
   const settingsPath = path.join(target, "settings.json");
   const { exists, data: settings } = readSettings(settingsPath);
@@ -225,5 +317,7 @@ module.exports = {
   RESUME_NAME,
   GUARD_EVENTS,
   RESUME_EVENTS,
+  AGENTS,
+  VALID_AGENT_NAMES,
   handlerMatchesScript,
 };
