@@ -2,6 +2,7 @@
   "name": "handoff",
   "version": "0.1.0",
   "description": "Standardized /handoff skill with a token-aware session-length guard and resume pointer hook for Claude Code.",
+  "repository": "https://github.com/rhishi99/handoff",
   "license": "MIT",
   "keywords": ["claude-code", "handoff", "context", "tokens", "hooks"]
 }
