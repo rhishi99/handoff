@@ -7,6 +7,8 @@ const { spawnSync } = require("node:child_process");
 
 const HOOK = path.join(__dirname, "..", "hooks", "session-length-guard.js");
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-guard-test-"));
+const tmpConfigDir = path.join(tmpRoot, "claude-config");
+fs.mkdirSync(tmpConfigDir, { recursive: true });
 test.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 let seq = 0;
@@ -21,6 +23,7 @@ function cleanEnv(extra = {}) {
   return {
     ...env,
     CLAUDE_CODE_ENTRYPOINT: "cli",
+    CLAUDE_CONFIG_DIR: tmpConfigDir,
     TMP: tmpRoot,
     TEMP: tmpRoot,
     TMPDIR: tmpRoot,
@@ -408,4 +411,106 @@ test("fails open with exit 0 and empty stdout on unexpected error such as non-st
   });
   assert.equal(r.status, 0);
   assert.equal(r.stdout.trim(), "");
+});
+
+test("enabled=false disables PostToolUse, UserPromptSubmit, and PreToolUse", () => {
+  const s = makeSession(160000);
+  const env = { HANDOFF_ENABLED: "false" };
+  assert.equal(s.run("PostToolUse", {}, env), null);
+  assert.equal(s.run("UserPromptSubmit", { prompt: "override length" }, env), null);
+  assert.equal(s.run("PreToolUse", bash("npm test"), env), null);
+});
+
+test("gate.allowTools permits configured tool names from env/user but not project", () => {
+  const s = makeSession(160000);
+  const userCfgDir = path.join(tmpRoot, `user-allow-${seq}`);
+  try {
+    assert.ok(denied(s.run("PreToolUse", { tool_name: "CustomTool", tool_input: {} })));
+    assert.equal(
+      s.run(
+        "PreToolUse",
+        { tool_name: "CustomTool", tool_input: {} },
+        { HANDOFF_GATE_ALLOW_TOOLS: "CustomTool" }
+      ),
+      null
+    );
+
+    // User config IS allowed to permit CustomTool
+    fs.mkdirSync(path.join(userCfgDir, "handoff"), { recursive: true });
+    fs.writeFileSync(
+      path.join(userCfgDir, "handoff", "config.json"),
+      JSON.stringify({ gate: { allowTools: ["CustomTool"] } })
+    );
+    assert.equal(
+      s.run(
+        "PreToolUse",
+        { tool_name: "CustomTool", tool_input: {} },
+        { CLAUDE_CONFIG_DIR: userCfgDir }
+      ),
+      null
+    );
+
+    // Project config must NOT be able to allow CustomTool
+    fs.mkdirSync(path.join(s.proj, ".handoff"), { recursive: true });
+    fs.writeFileSync(
+      path.join(s.proj, ".handoff", "config.json"),
+      JSON.stringify({ gate: { allowTools: ["CustomTool"] } })
+    );
+    assert.ok(denied(s.run("PreToolUse", { tool_name: "CustomTool", tool_input: {} })));
+  } finally {
+    fs.rmSync(userCfgDir, { recursive: true, force: true });
+  }
+});
+
+test("gate.exemptSubagents=false blocks subagents above limit", () => {
+  const s = makeSession(160000);
+  assert.equal(s.run("PreToolUse", { ...bash("npm test"), agent_id: "sub-1" }), null);
+  assert.ok(
+    denied(
+      s.run(
+        "PreToolUse",
+        { ...bash("npm test"), agent_id: "sub-1" },
+        { HANDOFF_GATE_EXEMPT_SUBAGENTS: "false" }
+      )
+    )
+  );
+});
+
+test("messages.warn/wrap/block substitute {tokens}, {limit}, {dir}, and {command}", () => {
+  const warnSession = makeSession(101000);
+  const warnOut = warnSession.run("PostToolUse", {}, {
+    HANDOFF_MESSAGES_WARN: "WARN {tokens}/{limit} {dir} {command}",
+  });
+  assert.equal(warnOut.systemMessage, "WARN 101k/100k .handoff /handoff");
+  assert.equal(warnOut.hookSpecificOutput.additionalContext, "WARN 101k/100k .handoff /handoff");
+
+  const wrapSession = makeSession(131000);
+  const wrapOut = wrapSession.run("PostToolUse", {}, {
+    HANDOFF_MESSAGES_WRAP: "WRAP {tokens}/{limit} {dir} {command}",
+  });
+  assert.equal(wrapOut.systemMessage, "WRAP 131k/130k .handoff /handoff");
+  assert.equal(wrapOut.hookSpecificOutput.additionalContext, "WRAP 131k/130k .handoff /handoff");
+
+  const blockSession = makeSession(160000);
+  const blockPost = blockSession.run("PostToolUse", {}, {
+    HANDOFF_MESSAGES_BLOCK: "BLOCK {tokens}/{limit} {dir} {command}",
+  });
+  assert.equal(blockPost.systemMessage, "BLOCK 160k/150k .handoff /handoff");
+  assert.equal(blockPost.hookSpecificOutput.additionalContext, "BLOCK 160k/150k .handoff /handoff");
+
+  const blockPre = blockSession.run("PreToolUse", bash("npm test"), {
+    HANDOFF_MESSAGES_BLOCK: "DENY {tokens}/{limit} {dir} {command}",
+  });
+  assert.equal(blockPre.hookSpecificOutput.permissionDecisionReason, "DENY 160k/150k .handoff /handoff");
+});
+
+test("invalid config values never crash session-length-guard", () => {
+  const s = makeSession(160000);
+  const out = s.run("PreToolUse", bash("npm test"), {
+    HANDOFF_ENABLED: "not-bool",
+    HANDOFF_MODE: "invalid",
+    HANDOFF_BLOCK_TOKENS: "abc",
+    HANDOFF_GATE_EXEMPT_SUBAGENTS: "maybe",
+  });
+  assert.ok(denied(out));
 });

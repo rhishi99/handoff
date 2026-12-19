@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "..");
+const { CONFIG_KEYS } = require("../hooks/handoff-config");
 
 function readJson(relPath) {
   const fullPath = path.join(ROOT, relPath);
@@ -120,4 +121,74 @@ test("skills/handoff/SKILL.md has valid frontmatter and required instructions", 
   // Write tool preference over shell redirects
   assert.match(body, /`Write`/, "SKILL.md should mention the Write tool");
   assert.match(body, /shell redirect/i, "SKILL.md should warn against shell redirects");
+});
+
+test("plugin.json userConfig exposes main optional options mapped to CONFIG_KEYS", () => {
+  const plugin = readJson(".claude-plugin/plugin.json");
+  assert.ok(plugin.userConfig && typeof plugin.userConfig === "object");
+
+  const validTypes = new Set(["string", "number", "boolean", "directory", "file"]);
+  const pluginOptToKey = new Map(
+    CONFIG_KEYS.map((def) => [def.pluginOption.replace(/^CLAUDE_PLUGIN_OPTION_/, "").toLowerCase(), def])
+  );
+  const dynamicDefaultKeys = new Set(["layout", "handoff_dir", "block_tokens"]);
+
+  for (const [optName, opt] of Object.entries(plugin.userConfig)) {
+    assert.ok(pluginOptToKey.has(optName), `unexpected userConfig key: ${optName}`);
+    assert.ok(validTypes.has(opt.type), `invalid userConfig type for ${optName}: ${opt.type}`);
+    assert.equal(typeof opt.title, "string", `${optName} needs title`);
+    assert.ok(opt.title.trim().length > 0, `${optName} title must be non-empty`);
+    assert.equal(typeof opt.description, "string", `${optName} needs description`);
+    assert.ok(opt.description.trim().length > 0, `${optName} description must be non-empty`);
+    assert.equal(opt.required, false, `${optName} must have required: false`);
+    if (dynamicDefaultKeys.has(optName)) {
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(opt, "default"),
+        false,
+        `${optName} must omit static default`
+      );
+    }
+  }
+
+  for (const expected of [
+    "enabled",
+    "resume",
+    "mode",
+    "layout",
+    "handoff_dir",
+    "warn_tokens",
+    "wrap_tokens",
+    "block_tokens",
+    "step_tokens",
+  ]) {
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(plugin.userConfig, expected),
+      `missing expected userConfig key: ${expected}`
+    );
+  }
+});
+
+test("docs/CONFIGURATION.md documents all keys, doc URLs, userConfig rationale, and two examples", () => {
+  const docPath = path.join(ROOT, "docs", "CONFIGURATION.md");
+  const content = fs.readFileSync(docPath, "utf8");
+
+  assert.ok(
+    content.includes("https://code.claude.com/docs/en/plugins-reference"),
+    "must cite plugins-reference URL"
+  );
+  assert.ok(
+    content.includes("https://code.claude.com/docs/en/hooks"),
+    "must cite hooks reference URL"
+  );
+
+  for (const def of CONFIG_KEYS) {
+    assert.ok(content.includes(`\`${def.key}\``), `docs missing key ${def.key}`);
+  }
+
+  const jsonBlocks = content.match(/```json[\s\S]*?```/g) || [];
+  assert.ok(jsonBlocks.length >= 2, `expected at least 2 JSON examples, found ${jsonBlocks.length}`);
+  for (const block of jsonBlocks) {
+    const raw = block.replace(/^```json\r?\n/, "").replace(/\r?\n```$/, "");
+    assert.doesNotThrow(() => JSON.parse(raw), `invalid JSON example in CONFIGURATION.md:\n${raw}`);
+  }
 });

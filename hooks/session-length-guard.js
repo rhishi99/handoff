@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { loadConfig, isAllowedHandoffPath } = require("./handoff-config");
+const { loadConfig, isAllowedHandoffPath, formatMessage } = require("./handoff-config");
 
 const CHUNK_BYTES = 400000;
 const MAX_SCAN_BYTES = 16 * 1024 * 1024;
@@ -397,6 +397,14 @@ function isSafeShellCommand(rawCommand, config) {
 }
 
 function isHandoffWork(tool, inp, config) {
+  if (
+    typeof tool === "string" &&
+    config.gate &&
+    Array.isArray(config.gate.allowTools) &&
+    config.gate.allowTools.includes(tool)
+  ) {
+    return true;
+  }
   if (/^(TaskStop|ToolSearch|AskUserQuestion|SendUserFile)$/.test(tool)) return true;
   if (tool === "Skill") return inp.skill === "handoff" || inp.skill === "handoff:handoff";
   if (/^(Read|Write|Edit|Glob|Grep)$/.test(tool)) {
@@ -428,6 +436,7 @@ function main() {
       if (!transcript || !data.session_id || !fs.existsSync(transcript)) process.exit(0);
 
       const config = loadConfig({ cwd: data.cwd, env: process.env });
+      if (!config.enabled) process.exit(0);
       const skillCmd = process.env.CLAUDE_PLUGIN_ROOT ? "/handoff:handoff" : "/handoff";
 
       let ctx = 0;
@@ -464,20 +473,28 @@ function main() {
         try {
           limit = Math.max(limit, Number(fs.readFileSync(overrideFile, "utf8")) || 0);
         } catch {}
-        if (ctx >= limit && !data.agent_id && !isHandoffWork(data.tool_name, data.tool_input || {}, config)) {
+        const exemptSubagent = Boolean(data.agent_id) && config.gate.exemptSubagents;
+        if (ctx >= limit && !exemptSubagent && !isHandoffWork(data.tool_name, data.tool_input || {}, config)) {
           const k = Math.round(ctx / 1000);
           const lk = Math.round(limit / 1000);
           const stepK = Math.round(config.stepTokens / 1000);
+          const reason = config.messages.block
+            ? formatMessage(config.messages.block, {
+                tokens: `${k}k`,
+                limit: `${lk}k`,
+                dir: config.handoffDir,
+                command: skillCmd,
+              })
+            : `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
+              `Only handoff work is allowed now: ${skillCmd}, files in ${config.handoffAbsDir} or Claude project memory, safe git commands, and TaskStop. ` +
+              `Use git commit -m with a plain string. ` +
+              `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
+              `Only the user can extend it by typing "override length" (+${stepK}k).`;
           console.log(JSON.stringify({
             hookSpecificOutput: {
               hookEventName: event,
               permissionDecision: "deny",
-              permissionDecisionReason:
-                `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
-                `Only handoff work is allowed now: ${skillCmd}, files in ${config.handoffAbsDir} or Claude project memory, safe git commands, and TaskStop. ` +
-                `Use git commit -m with a plain string. ` +
-                `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
-                `Only the user can extend it by typing "override length" (+${stepK}k).`,
+              permissionDecisionReason: reason,
             },
           }));
         }
@@ -512,30 +529,46 @@ function main() {
       const k = Math.round(ctx / 1000);
       const blockK = Math.round(config.blockTokens / 1000);
       const stepK = Math.round(config.stepTokens / 1000);
+      const markK = Math.round(markAt(bucket, config) / 1000);
       const warnOnly = config.mode === "warn";
 
-      let sysMsg;
+      let templateKey;
+      let defaultSysMsg;
       if (ctx >= config.blockTokens && !warnOnly) {
-        sysMsg = `SESSION LENGTH: context is ~${k}k tokens. Work is blocked except the handoff. Type ${skillCmd}, or "override length" for ${stepK}k more.`;
+        templateKey = "block";
+        defaultSysMsg = `SESSION LENGTH: context is ~${k}k tokens. Work is blocked except the handoff. Type ${skillCmd}, or "override length" for ${stepK}k more.`;
       } else if (ctx >= config.wrapTokens) {
-        sysMsg = warnOnly
+        templateKey = "wrap";
+        defaultSysMsg = warnOnly
           ? `SESSION LENGTH: context is ~${k}k tokens. Start no new work; run ${skillCmd}.`
           : `SESSION LENGTH: context is ~${k}k tokens. Start no new work. Type ${skillCmd} now; work blocks at ${blockK}k.`;
       } else {
-        sysMsg = warnOnly
+        templateKey = "warn";
+        defaultSysMsg = warnOnly
           ? `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then ${skillCmd}.`
           : `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then ${skillCmd}. Work blocks at ${blockK}k.`;
       }
+
+      const customTemplate = config.messages[templateKey];
+      const msgVars = {
+        tokens: `${k}k`,
+        limit: `${templateKey === "block" ? blockK : markK}k`,
+        dir: config.handoffDir,
+        command: skillCmd,
+      };
+      const sysMsg = customTemplate ? formatMessage(customTemplate, msgVars) : defaultSysMsg;
+      const additionalContext = customTemplate
+        ? formatMessage(customTemplate, msgVars)
+        : `SESSION LENGTH: context is ~${k}k tokens (past ${markK}k). ` +
+          `Every turn re-reads all of it from cache, so each further call now costs ~${k}k input tokens. ` +
+          `Settle or record anything in flight, run the ${skillCmd} skill to save state to ${config.handoffDir}/, ` +
+          `and tell the user to start a fresh session. Do not silently keep going.`;
 
       console.log(JSON.stringify({
         systemMessage: sysMsg,
         hookSpecificOutput: {
           hookEventName: event,
-          additionalContext:
-            `SESSION LENGTH: context is ~${k}k tokens (past ${Math.round(markAt(bucket, config) / 1000)}k). ` +
-            `Every turn re-reads all of it from cache, so each further call now costs ~${k}k input tokens. ` +
-            `Settle or record anything in flight, run the ${skillCmd} skill to save state to ${config.handoffDir}/, ` +
-            `and tell the user to start a fresh session. Do not silently keep going.`,
+          additionalContext,
         },
       }));
       process.exit(0);

@@ -10,108 +10,173 @@ const DEFAULT_BLOCK = 150000;
 const DEFAULT_HEADLESS_BLOCK = 200000;
 const DEFAULT_STEP = 30000;
 
-function parsePositiveInt(value, fallback) {
-  if (value === undefined || value === null || value === "") return fallback;
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return fallback;
-  return Math.floor(n);
+const CONFIG_KEYS = Object.freeze([
+  Object.freeze({
+    key: "enabled",
+    env: "HANDOFF_ENABLED",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_ENABLED",
+    type: "boolean",
+    default: true,
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "resume",
+    env: "HANDOFF_RESUME",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_RESUME",
+    type: "boolean",
+    default: true,
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "layout",
+    env: "HANDOFF_LAYOUT",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_LAYOUT",
+    type: "enum",
+    values: Object.freeze(["default", "obsidian"]),
+    default: "default",
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "handoffDir",
+    env: "HANDOFF_DIR",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_HANDOFF_DIR",
+    type: "nonEmptyString",
+    default: ".handoff",
+    projectAllowed: "insideProject",
+  }),
+  Object.freeze({
+    key: "mode",
+    env: "HANDOFF_MODE",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_MODE",
+    type: "enum",
+    values: Object.freeze(["block", "warn"]),
+    default: "block",
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "warnTokens",
+    env: "HANDOFF_WARN_TOKENS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_WARN_TOKENS",
+    type: "positiveInt",
+    default: DEFAULT_WARN,
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "wrapTokens",
+    env: "HANDOFF_WRAP_TOKENS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_WRAP_TOKENS",
+    type: "positiveInt",
+    default: DEFAULT_WRAP,
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "blockTokens",
+    env: "HANDOFF_BLOCK_TOKENS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_BLOCK_TOKENS",
+    type: "positiveInt",
+    default: DEFAULT_BLOCK,
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "stepTokens",
+    env: "HANDOFF_STEP_TOKENS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_STEP_TOKENS",
+    type: "positiveInt",
+    default: DEFAULT_STEP,
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "extraShell",
+    env: "HANDOFF_EXTRA_SHELL",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_EXTRA_SHELL",
+    type: "stringArray",
+    default: Object.freeze([]),
+    projectAllowed: false,
+  }),
+  Object.freeze({
+    key: "gate.allowTools",
+    env: "HANDOFF_GATE_ALLOW_TOOLS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_GATE_ALLOW_TOOLS",
+    type: "stringArray",
+    default: Object.freeze([]),
+    projectAllowed: false,
+  }),
+  Object.freeze({
+    key: "gate.exemptSubagents",
+    env: "HANDOFF_GATE_EXEMPT_SUBAGENTS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_GATE_EXEMPT_SUBAGENTS",
+    type: "boolean",
+    default: true,
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "messages.warn",
+    env: "HANDOFF_MESSAGES_WARN",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_MESSAGES_WARN",
+    type: "string",
+    default: "",
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "messages.wrap",
+    env: "HANDOFF_MESSAGES_WRAP",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_MESSAGES_WRAP",
+    type: "string",
+    default: "",
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "messages.block",
+    env: "HANDOFF_MESSAGES_BLOCK",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_MESSAGES_BLOCK",
+    type: "string",
+    default: "",
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "messages.resume",
+    env: "HANDOFF_MESSAGES_RESUME",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_MESSAGES_RESUME",
+    type: "string",
+    default: "",
+    projectAllowed: true,
+  }),
+]);
+
+const CONFIG_KEY_MAP = new Map(CONFIG_KEYS.map((def) => [def.key, def]));
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseMode(value, fallback) {
-  return value === "block" || value === "warn" ? value : fallback;
-}
-
-function parseLayout(value, fallback) {
-  return value === "default" || value === "obsidian" ? value : fallback;
-}
-
-function parseExtraShell(value, fallback) {
-  if (Array.isArray(value)) {
-    return value.map((s) => String(s).trim()).filter(Boolean);
+function getNested(obj, keyPath) {
+  if (!isPlainObject(obj)) return undefined;
+  const parts = keyPath.split(".");
+  let cur = obj;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!isPlainObject(cur) || !Object.prototype.hasOwnProperty.call(cur, part)) {
+      return undefined;
+    }
+    cur = cur[part];
   }
-  if (typeof value === "string") {
-    return value.split(",").map((s) => s.trim()).filter(Boolean);
-  }
-  return fallback;
+  return cur;
 }
 
-function readProjectConfig(projectRoot) {
-  const file = path.join(projectRoot, ".handoff", "config.json");
+function readJsonObject(filePath) {
   try {
-    const raw = fs.readFileSync(file, "utf8");
+    const raw = fs.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    return isPlainObject(parsed) ? parsed : {};
   } catch {
     return {};
   }
 }
 
-function isHeadless(env) {
-  return /^sdk/.test(String(env.CLAUDE_CODE_ENTRYPOINT || ""));
-}
-
-function loadConfig({ cwd = process.cwd(), env = process.env } = {}) {
-  const envRoot = typeof env.CLAUDE_PROJECT_DIR === "string" ? env.CLAUDE_PROJECT_DIR.trim() : "";
-  const projectRoot = path.resolve(envRoot || cwd || process.cwd());
-  const fileCfg = readProjectConfig(projectRoot);
-  const hasObsidian = fs.existsSync(path.join(projectRoot, "obsidian-memory"));
-
-  const detectedLayout = hasObsidian ? "obsidian" : "default";
-
-  const rawLayout = env.HANDOFF_LAYOUT !== undefined ? env.HANDOFF_LAYOUT : fileCfg.layout;
-  const layout = parseLayout(rawLayout, detectedLayout);
-  const defaultDir = layout === "obsidian" ? "obsidian-memory" : ".handoff";
-
-  const rawDir =
-    env.HANDOFF_DIR !== undefined && env.HANDOFF_DIR !== ""
-      ? env.HANDOFF_DIR
-      : typeof fileCfg.handoffDir === "string" && fileCfg.handoffDir.trim()
-        ? fileCfg.handoffDir.trim()
-        : defaultDir;
-  const handoffDir = rawDir;
-  const handoffAbsDir = path.resolve(projectRoot, handoffDir);
-
-  const rawMode = env.HANDOFF_MODE !== undefined ? env.HANDOFF_MODE : fileCfg.mode;
-  const mode = parseMode(rawMode, "block");
-
-  const defaultBlock = isHeadless(env) ? DEFAULT_HEADLESS_BLOCK : DEFAULT_BLOCK;
-  const blockTokens = parsePositiveInt(
-    env.HANDOFF_BLOCK_TOKENS !== undefined ? env.HANDOFF_BLOCK_TOKENS : fileCfg.blockTokens,
-    defaultBlock
-  );
-  let wrapTokens = parsePositiveInt(
-    env.HANDOFF_WRAP_TOKENS !== undefined ? env.HANDOFF_WRAP_TOKENS : fileCfg.wrapTokens,
-    DEFAULT_WRAP
-  );
-  let warnTokens = parsePositiveInt(
-    env.HANDOFF_WARN_TOKENS !== undefined ? env.HANDOFF_WARN_TOKENS : fileCfg.warnTokens,
-    DEFAULT_WARN
-  );
-  if (wrapTokens > blockTokens) wrapTokens = blockTokens;
-  if (warnTokens > wrapTokens) warnTokens = wrapTokens;
-
-  const stepTokens = parsePositiveInt(
-    env.HANDOFF_STEP_TOKENS !== undefined ? env.HANDOFF_STEP_TOKENS : fileCfg.stepTokens,
-    DEFAULT_STEP
-  );
-
-  const extraShell =
-    env.HANDOFF_EXTRA_SHELL !== undefined
-      ? parseExtraShell(env.HANDOFF_EXTRA_SHELL, [])
-      : parseExtraShell(fileCfg.extraShell, []);
-
-  return {
-    projectRoot,
-    handoffDir,
-    handoffAbsDir,
-    layout,
-    mode,
-    warnTokens,
-    wrapTokens,
-    blockTokens,
-    stepTokens,
-    extraShell,
-  };
+function resolveUserConfigPath(env) {
+  const cfgDir = typeof env.CLAUDE_CONFIG_DIR === "string" ? env.CLAUDE_CONFIG_DIR.trim() : "";
+  const base = cfgDir ? path.resolve(cfgDir) : path.join(os.homedir(), ".claude");
+  return path.join(base, "handoff", "config.json");
 }
 
 function normCase(p) {
@@ -122,6 +187,153 @@ function isInsideDir(candidateAbs, rootAbs) {
   const c = normCase(path.resolve(candidateAbs));
   const r = normCase(path.resolve(rootAbs));
   return c === r || c.startsWith(r + path.sep);
+}
+
+function parseValue(def, value, fromEnv) {
+  switch (def.type) {
+    case "boolean": {
+      if (fromEnv) {
+        if (typeof value !== "string") return { ok: false };
+        const norm = value.trim().toLowerCase();
+        if (norm === "true") return { ok: true, value: true };
+        if (norm === "false") return { ok: true, value: false };
+        return { ok: false };
+      }
+      return typeof value === "boolean" ? { ok: true, value } : { ok: false };
+    }
+    case "positiveInt": {
+      if (fromEnv) {
+        if (typeof value !== "string") return { ok: false };
+        const trimmed = value.trim();
+        if (!/^\d+$/.test(trimmed)) return { ok: false };
+        const n = Number(trimmed);
+        return Number.isSafeInteger(n) && n > 0 ? { ok: true, value: n } : { ok: false };
+      }
+      return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+        ? { ok: true, value }
+        : { ok: false };
+    }
+    case "enum": {
+      return typeof value === "string" && def.values.includes(value)
+        ? { ok: true, value }
+        : { ok: false };
+    }
+    case "nonEmptyString": {
+      if (typeof value !== "string") return { ok: false };
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? { ok: true, value: trimmed } : { ok: false };
+    }
+    case "string": {
+      return typeof value === "string" ? { ok: true, value } : { ok: false };
+    }
+    case "stringArray": {
+      if (fromEnv) {
+        if (typeof value !== "string") return { ok: false };
+        return {
+          ok: true,
+          value: value.split(",").map((s) => s.trim()).filter(Boolean),
+        };
+      }
+      if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
+        return { ok: false };
+      }
+      return {
+        ok: true,
+        value: value.map((s) => s.trim()).filter(Boolean),
+      };
+    }
+    default:
+      return { ok: false };
+  }
+}
+
+function resolveKey(key, { env, projectCfg, userCfg, projectRoot, fallback }) {
+  const def = CONFIG_KEY_MAP.get(key);
+  const sources = [
+    { name: "env", fromEnv: true, value: env[def.env] },
+    { name: "plugin", fromEnv: true, value: env[def.pluginOption] },
+    { name: "project", fromEnv: false, value: getNested(projectCfg, def.key) },
+    { name: "user", fromEnv: false, value: getNested(userCfg, def.key) },
+  ];
+
+  for (const source of sources) {
+    if (source.value === undefined) continue;
+    if (source.name === "project" && def.projectAllowed === false) continue;
+
+    const parsed = parseValue(def, source.value, source.fromEnv);
+    if (!parsed.ok) continue;
+
+    if (source.name === "project" && def.projectAllowed === "insideProject") {
+      if (!isInsideDir(path.resolve(projectRoot, parsed.value), projectRoot)) {
+        continue;
+      }
+    }
+
+    return Array.isArray(parsed.value) ? parsed.value.slice() : parsed.value;
+  }
+
+  const dflt = fallback !== undefined ? fallback : def.default;
+  return Array.isArray(dflt) ? dflt.slice() : dflt;
+}
+
+function formatMessage(template, vars = {}) {
+  return String(template).replace(/\{(\w+)\}/g, (match, name) => {
+    if (!Object.prototype.hasOwnProperty.call(vars, name)) return match;
+    return String(vars[name]);
+  });
+}
+
+function isHeadless(env) {
+  return /^sdk/.test(String(env.CLAUDE_CODE_ENTRYPOINT || ""));
+}
+
+function loadConfig({ cwd = process.cwd(), env = process.env } = {}) {
+  const safeEnv = isPlainObject(env) ? env : {};
+  const envRoot = typeof safeEnv.CLAUDE_PROJECT_DIR === "string" ? safeEnv.CLAUDE_PROJECT_DIR.trim() : "";
+  const projectRoot = path.resolve(envRoot || cwd || process.cwd());
+  const projectCfg = readJsonObject(path.join(projectRoot, ".handoff", "config.json"));
+  const userCfg = readJsonObject(resolveUserConfigPath(safeEnv));
+  const ctx = { env: safeEnv, projectCfg, userCfg, projectRoot };
+
+  const hasObsidian = fs.existsSync(path.join(projectRoot, "obsidian-memory"));
+  const detectedLayout = hasObsidian ? "obsidian" : "default";
+
+  const layout = resolveKey("layout", { ...ctx, fallback: detectedLayout });
+  const defaultDir = layout === "obsidian" ? "obsidian-memory" : ".handoff";
+  const handoffDir = resolveKey("handoffDir", { ...ctx, fallback: defaultDir });
+  const handoffAbsDir = path.resolve(projectRoot, handoffDir);
+
+  const defaultBlock = isHeadless(safeEnv) ? DEFAULT_HEADLESS_BLOCK : DEFAULT_BLOCK;
+  const blockTokens = resolveKey("blockTokens", { ...ctx, fallback: defaultBlock });
+  let wrapTokens = resolveKey("wrapTokens", ctx);
+  let warnTokens = resolveKey("warnTokens", ctx);
+  if (wrapTokens > blockTokens) wrapTokens = blockTokens;
+  if (warnTokens > wrapTokens) warnTokens = wrapTokens;
+
+  return {
+    projectRoot,
+    enabled: resolveKey("enabled", ctx),
+    resume: resolveKey("resume", ctx),
+    handoffDir,
+    handoffAbsDir,
+    layout,
+    mode: resolveKey("mode", ctx),
+    warnTokens,
+    wrapTokens,
+    blockTokens,
+    stepTokens: resolveKey("stepTokens", ctx),
+    extraShell: resolveKey("extraShell", ctx),
+    gate: {
+      allowTools: resolveKey("gate.allowTools", ctx),
+      exemptSubagents: resolveKey("gate.exemptSubagents", ctx),
+    },
+    messages: {
+      warn: resolveKey("messages.warn", ctx),
+      wrap: resolveKey("messages.wrap", ctx),
+      block: resolveKey("messages.block", ctx),
+      resume: resolveKey("messages.resume", ctx),
+    },
+  };
 }
 
 function isClaudeProjectMemoryPath(candidateAbs) {
@@ -202,6 +414,8 @@ function resolveCurrentPointer(config) {
 }
 
 module.exports = {
+  CONFIG_KEYS,
+  formatMessage,
   loadConfig,
   resolveCurrentPointer,
   isAllowedHandoffPath,

@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "handoff configuration",
+  "description": "Configuration schema for the handoff Claude Code hooks and skill.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Enable or disable both the session-length guard and resume-pointer hooks."
+    },
+    "resume": {
+      "type": "boolean",
+      "default": true,
+      "description": "Emit a one-line resume pointer on SessionStart when a handoff file exists."
+    },
+    "layout": {
+      "type": "string",
+      "enum": ["default", "obsidian"],
+      "default": "default",
+      "description": "Handoff file layout. When omitted, auto-detects obsidian if obsidian-memory/ exists, otherwise default."
+    },
+    "handoffDir": {
+      "type": "string",
+      "minLength": 1,
+      "default": ".handoff",
+      "description": "Handoff directory relative to the project root (or absolute when set from user config, plugin options, or env). Defaults to obsidian-memory when layout is obsidian."
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["block", "warn"],
+      "default": "block",
+      "description": "Guard mode once blockTokens is reached: block denies non-handoff tools; warn only notifies."
+    },
+    "warnTokens": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 100000,
+      "description": "Context token count at which the first warning fires."
+    },
+    "wrapTokens": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 130000,
+      "description": "Context token count at which the wrap-up warning fires (clamped to <= blockTokens)."
+    },
+    "blockTokens": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 150000,
+      "description": "Context token count at which blocking starts (defaults to 200000 for sdk* headless entrypoints)."
+    },
+    "stepTokens": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 30000,
+      "description": "Additional token interval for reminders past blockTokens and for override length extensions."
+    },
+    "extraShell": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Additional allowed command prefix tokens for shell commands during block mode. Ignored in project config."
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controls for the PreToolUse block gate.",
+      "properties": {
+        "allowTools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Exact tool names allowed during block mode. Ignored in project config."
+        },
+        "exemptSubagents": {
+          "type": "boolean",
+          "default": true,
+          "description": "Exempt running subagents (payloads with agent_id) from PreToolUse blocks."
+        }
+      }
+    },
+    "messages": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Custom message templates supporting {tokens}, {limit}, {dir}, and {command} placeholders. Empty strings keep built-in wording.",
+      "properties": {
+        "warn": {
+          "type": "string",
+          "default": "",
+          "description": "Custom warning template used when warnTokens is reached."
+        },
+        "wrap": {
+          "type": "string",
+          "default": "",
+          "description": "Custom wrap-up template used when wrapTokens is reached."
+        },
+        "block": {
+          "type": "string",
+          "default": "",
+          "description": "Custom block template used at blockTokens and in PreToolUse deny reasons."
+        },
+        "resume": {
+          "type": "string",
+          "default": "",
+          "description": "Custom SessionStart resume pointer template."
+        }
+      }
+    }
+  }
+}
