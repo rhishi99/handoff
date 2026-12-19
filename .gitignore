@@ -28,3 +28,8 @@ desktop.ini
 .idea/
 *.swp
 *~
+
+# Local-only brand/marketing workspace and local agent settings
+studio/
+.claude/
+*.stackdump

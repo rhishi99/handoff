@@ -163,6 +163,182 @@
         "h4-installer",
         "h5-packaging"
       ]
+    },
+    {
+      "id": "h8-config",
+      "title": "Full configuration: user and project files, schema, plugin options",
+      "enabled": true,
+      "complexity": "complex",
+      "goal": "Make every behaviour configurable without editing code. See docs/PLAN.md section \"Configuration and portability\". Check the current Claude Code plugin and hooks reference on the web before using a manifest field; record the doc URLs in docs/CONFIGURATION.md.",
+      "scope": [
+        "hooks/**",
+        "schema/**",
+        "scripts/**",
+        "tests/**",
+        "docs/CONFIGURATION.md",
+        ".claude-plugin/**",
+        "examples/**"
+      ],
+      "touches": [
+        "hooks/handoff-config.js",
+        "hooks/session-length-guard.js",
+        "hooks/resume-pointer.js",
+        ".claude-plugin/plugin.json"
+      ],
+      "acceptance": [
+        "Precedence is env, then plugin options, then project .handoff/config.json, then user config.json in the Claude config dir (CLAUDE_CONFIG_DIR or ~/.claude) under handoff/, then defaults; a test covers each step",
+        "New keys: enabled, resume, gate.allowTools, gate.exemptSubagents, messages.warn/wrap/block/resume with {tokens}, {limit}, {dir} and {command} placeholders; defaults keep today's behaviour",
+        "An invalid value falls back to the default for that key only and never crashes a hook; a test covers a wrong type for every key",
+        "A project config file cannot loosen the gate silently: gate.allowTools, extraShell and a handoffDir outside the project root are honoured only from user config, plugin options or env; a test proves it",
+        "schema/config.schema.json lists every key with type, default and description; a test fails when a key exists in code but not in the schema, or the reverse",
+        "plugin.json exposes the main options through the documented plugin option mechanism, or docs/CONFIGURATION.md says why not, with the doc URL",
+        "docs/CONFIGURATION.md has one table of all keys and two copy-paste examples",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h3-compaction",
+        "h4-installer",
+        "h5-packaging"
+      ]
+    },
+    {
+      "id": "h9-doctor",
+      "title": "doctor command: explain config and find broken installs",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Add scripts/doctor.js, a read-only check a user runs when something looks wrong. Reuse hooks/handoff-config.js and the ownership check in scripts/install.js.",
+      "scope": [
+        "scripts/**",
+        "tests/doctor.test.js",
+        "package.json"
+      ],
+      "touches": [
+        "scripts/doctor.js",
+        "tests/doctor.test.js",
+        "scripts/install.js",
+        "package.json"
+      ],
+      "acceptance": [
+        "node scripts/doctor.js prints each effective config value and the source it came from, and --json prints the same as JSON",
+        "It reports: Node below 18, invalid config JSON, unknown or wrong-type keys, missing hook script, plugin and copied install both active, handoff dir not writable",
+        "Exit code is 0 when healthy and 1 when any problem is found; each problem line says how to fix it",
+        "It writes nothing: a test compares the temp tree before and after",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h8-config"
+      ]
+    },
+    {
+      "id": "h10-skill-quality",
+      "title": "Skill: progressive disclosure, template override, note checker",
+      "enabled": true,
+      "complexity": "complex",
+      "goal": "Make the skill short, testable and adaptable. Keep SKILL.md to the workflow and move formats to skills/handoff/references/. Add a checker that validates a written note.",
+      "scope": [
+        "skills/**",
+        "hooks/handoff-config.js",
+        "hooks/session-length-guard.js",
+        "schema/**",
+        "tests/**",
+        "docs/CONFIGURATION.md"
+      ],
+      "touches": [
+        "skills/handoff/SKILL.md",
+        "skills/handoff/scripts/check-note.js",
+        "hooks/session-length-guard.js"
+      ],
+      "acceptance": [
+        "SKILL.md is under 120 lines and follows the open Agent Skills format; frontmatter has name and description only plus fields the spec documents",
+        "Formats for the default and obsidian layouts live in skills/handoff/references/ and SKILL.md links each one with when to read it",
+        "A templatePath config key replaces the log template; a missing file falls back to the default template",
+        "skills/handoff/scripts/check-note.js fails on: CURRENT.md over 25 lines, a missing or reordered log heading, relative dates such as today or yesterday, and likely secrets (private key blocks, common token prefixes); it prints file, line and reason but never the secret itself; tests cover each case",
+        "The gate allows running exactly that checker script while blocked, and a test proves another node script or extra shell operators stay denied",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h8-config"
+      ]
+    },
+    {
+      "id": "h11-portability",
+      "title": "Use the skill from other coding agents",
+      "enabled": true,
+      "complexity": "complex",
+      "goal": "Let users of other agents install the same skill. Agents covered: Codex CLI, Gemini CLI, Antigravity, Cursor, OpenCode, GitHub Copilot. Read each vendor's current official docs on the web first; never guess a path.",
+      "scope": [
+        "scripts/**",
+        "docs/AGENT-SUPPORT.md",
+        "tests/**"
+      ],
+      "touches": [
+        "scripts/install.js",
+        "tests/install.test.js",
+        "docs/AGENT-SUPPORT.md"
+      ],
+      "acceptance": [
+        "docs/AGENT-SUPPORT.md has one row per agent: skill location, whether the token guard works there, official doc URL and date checked; anything not verified says \"not verified\"",
+        "node scripts/install.js --agent <name> copies the skill to the documented project location for each verified agent, with --dry-run and --uninstall working the same way; an unknown or unverified name exits non-zero and lists valid names",
+        "The docs state plainly that token warnings and the gate work in Claude Code only, unless a test in this repo proves otherwise",
+        "Existing Claude Code install tests are unchanged and pass",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h10-skill-quality"
+      ]
+    },
+    {
+      "id": "h12-community",
+      "title": "Contributor files",
+      "enabled": true,
+      "complexity": "light",
+      "goal": "Add short CONTRIBUTING.md, SECURITY.md, CHANGELOG.md and GitHub issue forms. Plain English, no filler.",
+      "scope": [
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        "CHANGELOG.md",
+        ".github/ISSUE_TEMPLATE/**"
+      ],
+      "touches": [
+        "CHANGELOG.md"
+      ],
+      "acceptance": [
+        "CONTRIBUTING.md covers: run node --test, zero dependencies, add a failing test first",
+        "SECURITY.md says the gate is a cost guard and not a security sandbox, and points to GitHub private vulnerability reporting with no email address",
+        "CHANGELOG.md has an Unreleased section listing only features present in the repo",
+        ".github/ISSUE_TEMPLATE has a bug form that asks for OS, Node version and doctor output, and a feature form",
+        "node --test passes"
+      ],
+      "dependsOn": [
+        "h9-doctor",
+        "h11-portability",
+        "h6-ci-docs"
+      ]
+    },
+    {
+      "id": "h13-readme",
+      "title": "Final README for first-time users",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Rewrite README.md for someone who has never seen the project. Every command must exist in this repo.",
+      "scope": [
+        "README.md",
+        "tests/packaging.test.js"
+      ],
+      "touches": [
+        "README.md",
+        "tests/packaging.test.js"
+      ],
+      "acceptance": [
+        "The first screen says what it does, who it is for, and one install command",
+        "It links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md instead of repeating them, and covers doctor, uninstall and troubleshooting",
+        "No claimed savings, user counts or benchmarks without a source in the repo",
+        "A test checks that every relative link and every scripts/ path named in README.md exists",
+        "node --test and node scripts/hygiene.js pass"
+      ],
+      "dependsOn": [
+        "h12-community"
+      ]
     }
   ]
 }

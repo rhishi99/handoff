@@ -30,14 +30,25 @@ It is not releasable yet: the draft tests miss the defects below, found by probi
 - The gate is a cost guard, not a security sandbox. README must say so. It fails open on internal errors.
 - Plugin skill name is `/handoff:handoff`; copied skill is `/handoff`. Messages must name the right one.
 - Tests run with `node --test` (no glob). Zero dependencies.
-- No new features before v0.1.0.
+- v0.1.0 includes full configuration, doctor, skill quality and portability (H8-H13), by owner decision on 2026-12-19.
+- Claude does no work in this repo. Routes are in `AGENTS.md`; `policy.bannedRoutes` enforces them.
+
+## Configuration and portability
+
+- Every behaviour is a config key with a safe default. Zero config must keep working.
+- Order: env, plugin options, project file, user file, defaults.
+- A cloned project's file must not be able to loosen the gate. Those keys count only from the user's own sources.
+- One skill in the open Agent Skills format serves every agent. Vendor paths need a cited official doc.
+- The token guard is promised for Claude Code only.
 
 ## Order
 
-H1 -> H2 -> H3, then H4 and H5 (both need H1), then H6 (needs all), then H7.
-H1-H6 run in the harness. H7 is a Sonnet session, because it needs a live Claude Code and GitHub.
+H1 -> H2 -> H3, then H4 and H5 (both need H1), then H6 and H8 (need H3-H5).
+H8 -> H9 and H10 -> H11, then H12 (contributor files) and H13 (final README). H7 is last.
 
-## H7 - dogfood and release (Sonnet, not the harness)
+## H7 - dogfood and release (after H13, not in the harness queue)
+
+Step 2 spends a little Claude quota because the plugin runs inside Claude Code. Ask the owner first.
 
 1. Merge `harness/v0.1.0` to `main`. Run `node --test`, `node scripts/hygiene.js` and `claude plugin validate .`.
 2. Dogfood in a temporary project with `claude -p --model haiku --plugin-dir <repo>` and low limits
@@ -53,6 +64,6 @@ H1-H6 run in the harness. H7 is a Sonnet session, because it needs a live Claude
 
 ## Stop rules
 
-- A task that fails review twice goes to `claude/sonnet`. Still failing: park it, finish the others, report once.
+- A task that keeps failing review is parked. Finish the others, then report once. Never fall back to Claude.
 - Never weaken or delete a test to pass a gate.
 - Ask the owner only about publishing, or a change to a decision above.
