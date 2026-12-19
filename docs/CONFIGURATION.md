@@ -1,6 +1,6 @@
 # Configuration
 
-Zero configuration works out of the box. Every behaviour is controlled by the 16 keys below, validated strictly per key with schema definition in `schema/config.schema.json`.
+Zero configuration works out of the box. Every behaviour is controlled by the 17 keys below, validated strictly per key with schema definition in `schema/config.schema.json`.
 
 ## Precedence
 
@@ -23,6 +23,7 @@ A cloned repository's `.handoff/config.json` must not silently loosen the block 
 - `extraShell`
 - `gate.allowTools`
 - `handoffDir` when it resolves outside `projectRoot` (for example `../outside` or an absolute path outside the project)
+- `templatePath` when it resolves outside `projectRoot` (for example `../outside.md` or an absolute path outside the project)
 
 Relative paths that remain inside `projectRoot` (for example `notes/handoff`) are allowed from project config.
 
@@ -46,6 +47,7 @@ Relative paths that remain inside `projectRoot` (for example `notes/handoff`) ar
 | `messages.wrap` | `HANDOFF_MESSAGES_WRAP` | `CLAUDE_PLUGIN_OPTION_MESSAGES_WRAP` | `string` | `""` (built-in) | yes | Custom wrap-up template. |
 | `messages.block` | `HANDOFF_MESSAGES_BLOCK` | `CLAUDE_PLUGIN_OPTION_MESSAGES_BLOCK` | `string` | `""` (built-in) | yes | Custom block and deny-reason template. |
 | `messages.resume` | `HANDOFF_MESSAGES_RESUME` | `CLAUDE_PLUGIN_OPTION_MESSAGES_RESUME` | `string` | `""` (built-in) | yes | Custom `SessionStart` resume pointer template. |
+| `templatePath` | `HANDOFF_TEMPLATE_PATH` | `CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH` | `string` | `""` (built-in template) | inside `projectRoot` only | Path to a custom log template file. Falls back to the default template if empty or missing. |
 
 ## Strict type rules
 

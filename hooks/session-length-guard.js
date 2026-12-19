@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { loadConfig, isAllowedHandoffPath, formatMessage } = require("./handoff-config");
+const { loadConfig, loadLogTemplate, isAllowedHandoffPath, formatMessage } = require("./handoff-config");
 
 const CHUNK_BYTES = 400000;
 const MAX_SCAN_BYTES = 16 * 1024 * 1024;
@@ -359,8 +359,103 @@ function isSafeMkdirArgs(args, config) {
   return targets.length > 0 && targets.every((t) => isAllowedHandoffPath(t, config));
 }
 
+function normCase(p) {
+  return process.platform === "win32" ? p.toLowerCase() : p;
+}
+
+function hasAnyShellOperator(raw) {
+  let quote = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const next = raw[i + 1];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === "\\" && next !== undefined && '"\\$`'.includes(next)) {
+        i++;
+        continue;
+      }
+      if ((ch === "$" && next === "(") || ch === "`") return true;
+      if (ch === '"') quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (";|&<>\n\r`{}".includes(ch)) return true;
+    if ((ch === "$" || ch === "@") && next === "(") return true;
+  }
+  return quote !== null;
+}
+
+function getAllowedCheckNotePaths(config) {
+  const rel = path.join("skills", "handoff", "scripts", "check-note.js");
+  const roots = [
+    path.resolve(__dirname, ".."),
+    config.projectRoot,
+  ];
+  const pluginRoot = typeof process.env.CLAUDE_PLUGIN_ROOT === "string"
+    ? process.env.CLAUDE_PLUGIN_ROOT.trim()
+    : "";
+  if (pluginRoot) roots.push(path.resolve(pluginRoot));
+
+  const cfgDir = typeof process.env.CLAUDE_CONFIG_DIR === "string"
+    ? process.env.CLAUDE_CONFIG_DIR.trim()
+    : "";
+  roots.push(cfgDir ? path.resolve(cfgDir) : path.join(os.homedir(), ".claude"));
+
+  return roots.map((root) => path.resolve(root, rel));
+}
+
+function isAllowedCheckNoteScript(scriptArg, config) {
+  if (!scriptArg || typeof scriptArg !== "string") return false;
+  if (scriptArg.includes("$") || scriptArg.includes("`") || /%[^%]+%/.test(scriptArg)) {
+    return false;
+  }
+  const rel = path.join("skills", "handoff", "scripts", "check-note.js");
+  const candidate = path.resolve(config.projectRoot, scriptArg);
+  const candidateNorm = normCase(candidate);
+  const allowed = getAllowedCheckNotePaths(config);
+  const match = allowed.find((p) => normCase(p) === candidateNorm);
+  if (!match) return false;
+
+  try {
+    if (fs.existsSync(candidate)) {
+      const real = normCase(fs.realpathSync(candidate));
+      const rootDir = path.resolve(match, "..", "..", "..", "..");
+      const expectedReal = normCase(path.join(fs.realpathSync(rootDir), rel));
+      return real === expectedReal;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function isAllowedCheckNoteCommand(rawCommand, config) {
+  if (hasAnyShellOperator(rawCommand)) return false;
+  const parsed = parseSegment(rawCommand.trim(), config);
+  if (!parsed || parsed.argv.length < 3) return false;
+
+  const cmd = parsed.argv[0].toLowerCase();
+  if (cmd !== "node" && cmd !== "node.exe") return false;
+
+  if (!isAllowedCheckNoteScript(parsed.argv[1], config)) return false;
+
+  const targets = parsed.argv.slice(2);
+  return targets.every((arg) => {
+    if (!arg || arg.startsWith("-")) return false;
+    if (arg.includes("$") || arg.includes("`") || /%[^%]+%/.test(arg)) return false;
+    return isAllowedHandoffPath(arg, config);
+  });
+}
+
 function isSafeShellCommand(rawCommand, config) {
   if (typeof rawCommand !== "string" || !rawCommand.trim()) return false;
+  if (isAllowedCheckNoteCommand(rawCommand, config)) return true;
   const segments = splitSafeSegments(rawCommand);
   if (!segments || segments.length === 0) return false;
 
@@ -396,6 +491,15 @@ function isSafeShellCommand(rawCommand, config) {
   return true;
 }
 
+function isAllowedTemplateReadPath(targetPath, config) {
+  if (!targetPath || typeof targetPath !== "string") return false;
+  if (!config || !config.templatePath) return false;
+  const tpl = loadLogTemplate(config);
+  if (tpl.source !== "custom" || !tpl.path) return false;
+  const candidate = path.resolve(config.projectRoot, targetPath.trim());
+  return normCase(candidate) === normCase(tpl.path);
+}
+
 function isHandoffWork(tool, inp, config) {
   if (
     typeof tool === "string" &&
@@ -408,7 +512,10 @@ function isHandoffWork(tool, inp, config) {
   if (/^(TaskStop|ToolSearch|AskUserQuestion|SendUserFile)$/.test(tool)) return true;
   if (tool === "Skill") return inp.skill === "handoff" || inp.skill === "handoff:handoff";
   if (/^(Read|Write|Edit|Glob|Grep)$/.test(tool)) {
-    return isAllowedHandoffPath(inp.file_path || inp.path || "", config);
+    const target = inp.file_path || inp.path || "";
+    if (isAllowedHandoffPath(target, config)) return true;
+    if (tool === "Read" && isAllowedTemplateReadPath(target, config)) return true;
+    return false;
   }
   if (/^(Bash|PowerShell)$/.test(tool)) {
     return isSafeShellCommand(inp.command || "", config);

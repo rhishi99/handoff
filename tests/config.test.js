@@ -8,6 +8,7 @@ const {
   loadConfig,
   resolveCurrentPointer,
   isAllowedHandoffPath,
+  loadLogTemplate,
   CONFIG_KEYS,
   formatMessage,
 } = require("../hooks/handoff-config");
@@ -57,6 +58,7 @@ test("defaults when no config file or obsidian-memory exists", () => {
     assert.deepEqual(cfg.extraShell, []);
     assert.deepEqual(cfg.gate, { allowTools: [], exemptSubagents: true });
     assert.deepEqual(cfg.messages, { warn: "", wrap: "", block: "", resume: "" });
+    assert.equal(cfg.templatePath, "");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(cfgDir, { recursive: true, force: true });
@@ -485,6 +487,7 @@ test("wrong type for every config key falls back to that key's default only", ()
     ["messages.wrap", false, ""],
     ["messages.block", [], ""],
     ["messages.resume", {}, ""],
+    ["templatePath", 123, ""],
   ];
 
   // Ensure every single CONFIG_KEYS entry is covered
@@ -537,6 +540,7 @@ test("wrong type for every config key falls back to that key's default only", ()
     assert.equal(cfg.stepTokens, 30000);
     assert.deepEqual(cfg.gate, { allowTools: [], exemptSubagents: true });
     assert.deepEqual(cfg.messages, { warn: "", wrap: "", block: "", resume: "" });
+    assert.equal(cfg.templatePath, "");
     assert.equal(cfg.warnTokens, 22222);
 
     fs.writeFileSync(path.join(cfgDir, "handoff", "config.json"), "{not-json");
@@ -689,5 +693,75 @@ test("layout=obsidian resolves handoffDir to obsidian-memory even when it does n
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("templatePath replaces the log template and missing files fall back to default", () => {
+  const proj = makeTmp();
+  const cfgDir = makeTmp();
+  const outsideDir = makeTmp();
+  try {
+    // Default template when unset
+    const defaultCfg = loadConfig({ cwd: proj, env: makeEnv(cfgDir) });
+    assert.equal(defaultCfg.templatePath, "");
+    const defaultTpl = loadLogTemplate(defaultCfg);
+    assert.equal(defaultTpl.source, "default");
+    assert.match(defaultTpl.content, /### State/);
+    assert.match(defaultTpl.content, /### Killed \/ abandoned/);
+
+    // Custom template inside project root
+    const customRel = ".handoff/custom-log.md";
+    const customContent = "## <HH:MM>\n\n### Custom Heading\n- custom\n";
+    fs.mkdirSync(path.join(proj, ".handoff"), { recursive: true });
+    fs.writeFileSync(path.join(proj, customRel), customContent, "utf8");
+    writeJson(path.join(proj, ".handoff", "config.json"), { templatePath: customRel });
+    const projCfg = loadConfig({ cwd: proj, env: makeEnv(cfgDir) });
+    assert.equal(projCfg.templatePath, customRel);
+    const projTpl = loadLogTemplate(projCfg);
+    assert.equal(projTpl.source, "custom");
+    assert.equal(projTpl.content, customContent);
+
+    // Missing file falls back cleanly to default template
+    const missingCfg = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, { HANDOFF_TEMPLATE_PATH: ".handoff/missing-template.md" }),
+    });
+    const missingTpl = loadLogTemplate(missingCfg);
+    assert.equal(missingTpl.source, "default");
+    assert.equal(missingTpl.content, defaultTpl.content);
+
+    // Project config cannot point templatePath outside projectRoot
+    const outsideTplPath = path.join(outsideDir, "outside.md");
+    fs.writeFileSync(outsideTplPath, "OUTSIDE TEMPLATE", "utf8");
+    writeJson(path.join(proj, ".handoff", "config.json"), { templatePath: outsideTplPath });
+    const blockedProjCfg = loadConfig({ cwd: proj, env: makeEnv(cfgDir) });
+    assert.equal(blockedProjCfg.templatePath, "");
+    assert.equal(loadLogTemplate(blockedProjCfg).source, "default");
+
+    // User config and env CAN point templatePath outside projectRoot
+    writeJson(path.join(cfgDir, "handoff", "config.json"), { templatePath: outsideTplPath });
+    const userCfg = loadConfig({ cwd: proj, env: makeEnv(cfgDir) });
+    assert.equal(userCfg.templatePath, outsideTplPath);
+    assert.equal(loadLogTemplate(userCfg).content, "OUTSIDE TEMPLATE");
+    assert.equal(loadLogTemplate(userCfg).source, "custom");
+
+    const pluginCfg = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, { CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH: customRel }),
+    });
+    assert.equal(pluginCfg.templatePath, customRel);
+
+    const envCfg = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, {
+        CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH: customRel,
+        HANDOFF_TEMPLATE_PATH: outsideTplPath,
+      }),
+    });
+    assert.equal(envCfg.templatePath, outsideTplPath);
+  } finally {
+    fs.rmSync(proj, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });

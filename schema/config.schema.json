@@ -111,6 +111,11 @@
           "description": "Custom SessionStart resume pointer template."
         }
       }
+    },
+    "templatePath": {
+      "type": "string",
+      "default": "",
+      "description": "Path to a custom log template file (relative to project root, or absolute from user config, plugin options, or env). Falls back to the default template if empty or missing."
     }
   }
 }

@@ -97,11 +97,28 @@ test("every hook command in hooks/hooks.json references an existing script", () 
 
 test("skills/handoff/SKILL.md has valid frontmatter and required instructions", () => {
   const content = fs.readFileSync(path.join(ROOT, "skills/handoff/SKILL.md"), "utf8");
+  const lines = content.replace(/\r?\n$/, "").split(/\r?\n/);
+  assert.ok(lines.length < 120, `SKILL.md must be under 120 lines (got ${lines.length})`);
+
   const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
   assert.ok(fmMatch, "SKILL.md must start with YAML frontmatter delimited by ---");
 
   const fmText = fmMatch[1];
   const body = fmMatch[2];
+  const allowedFmKeys = new Set([
+    "name",
+    "description",
+    "license",
+    "compatibility",
+    "metadata",
+    "allowed-tools",
+  ]);
+  for (const line of fmText.split(/\r?\n/)) {
+    const keyMatch = line.match(/^([A-Za-z0-9-]+):/);
+    if (keyMatch) {
+      assert.ok(allowedFmKeys.has(keyMatch[1]), `unexpected SKILL.md frontmatter field: ${keyMatch[1]}`);
+    }
+  }
   const nameMatch = fmText.match(/^name:\s*(.+)$/m);
   const descMatch = fmText.match(/^description:\s*(.+)$/m);
   assert.ok(nameMatch && nameMatch[1].trim().length > 0, "frontmatter must have non-empty name");
@@ -117,6 +134,22 @@ test("skills/handoff/SKILL.md has valid frontmatter and required instructions", 
   assert.match(body, /HANDOFF_LAYOUT/, "SKILL.md should document HANDOFF_LAYOUT");
   assert.match(body, /HANDOFF_DIR/, "SKILL.md should document HANDOFF_DIR");
   assert.match(body, /handoffDir/, "SKILL.md should document config.json handoffDir");
+  assert.match(body, /templatePath/, "SKILL.md should document templatePath");
+  assert.match(body, /write-log\.js/, "SKILL.md should mention write-log.js");
+  assert.match(body, /check-note\.js/, "SKILL.md should mention check-note.js");
+
+  // Progressive disclosure references exist and are linked
+  const defaultRef = path.join(ROOT, "skills/handoff/references/default-layout.md");
+  const obsidianRef = path.join(ROOT, "skills/handoff/references/obsidian-layout.md");
+  assert.ok(fs.existsSync(defaultRef), "missing skills/handoff/references/default-layout.md");
+  assert.ok(fs.existsSync(obsidianRef), "missing skills/handoff/references/obsidian-layout.md");
+  assert.match(body, /references\/default-layout\.md/, "SKILL.md should link references/default-layout.md");
+  assert.match(body, /references\/obsidian-layout\.md/, "SKILL.md should link references/obsidian-layout.md");
+  assert.match(
+    fs.readFileSync(obsidianRef, "utf8"),
+    /templatePath/,
+    "obsidian-layout.md should document templatePath"
+  );
 
   // Write tool preference over shell redirects
   assert.match(body, /`Write`/, "SKILL.md should mention the Write tool");
