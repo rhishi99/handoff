@@ -137,9 +137,19 @@ test("hardened shell allowlist permits safe commands and blocks dangerous ones",
   const allowed = [
     "git status",
     "git add .handoff/CURRENT.md && git commit -m 'handoff: 2026-12-19'",
+    'git add .handoff/CURRENT.md && git commit -m "handoff"',
+    'git commit -m "a > b"',
     "git log -n 5 --oneline",
     "git worktree list",
     "git stash list",
+    "git branch",
+    "git branch -a",
+    "git branch -r",
+    "git branch -v",
+    "git branch -vv",
+    "git branch --show-current",
+    "git branch --list",
+    "git status 2>&1 | head -5",
     "head -25 .handoff/CURRENT.md | cut -c1-80",
     "echo ok > .handoff/CURRENT.md",
     "echo ok 2>&1",
@@ -152,13 +162,48 @@ test("hardened shell allowlist permits safe commands and blocks dangerous ones",
 
   const blocked = [
     "git reset --hard",
+    "git push",
     "git push --force",
     "git clean -fd",
     "git -c core.pager=sh log",
+    "git -c a=b log",
+    "git diff --output=src/a",
+    "git log --output src/a",
+    "git diff --ext-diff",
+    "git show --textconv",
+    "git commit --amend -m x",
     "git branch -D main",
+    "git branch -f main HEAD~1",
+    "git branch -a -f main HEAD~1",
+    "git branch -a -r",
+    "git branch -a --show-current",
+    "git branch --list -v",
+    "git branch --show-current --list",
+    "git branch -a -a",
+    "git branch newname",
     "echo evil > src/app.js",
+    "echo hi>src/app.js",
+    "echo hi >src/app.js",
+    "echo hi 2>src/x",
+    "echo hi>.handoff/a>src/b",
+    "echo hi > .handoff/a && npm test",
+    "echo hi > .handoff/a&&npm test",
+    "echo hi > .handoff/a;npm test",
+    "echo hi > .handoff/a|npm test",
+    "echo hi > .handoff/a&npm test",
+    "echo hi > .handoff/a<src/x",
+    "echo hi > .handoff/a(x)",
+    "echo hi > .handoff/a)x",
+    "echo hi >>&1",
     "echo $(whoami)",
+    "echo $(id)",
     "echo `id`",
+    "echo '\\''$(id)'\\''",
+    "echo \\'$(id)\\'",
+    'echo \\" && id " x',
+    "echo hi > .handoff/$X",
+    "echo hi > .handoff/%X%",
+    "echo hi\rnpm test",
     "cat <(ls)",
     "customcli git status",
     'git commit -m "unterminated',
@@ -219,4 +264,51 @@ test("CLAUDE_PROJECT_DIR keeps root handoff write allowed when cwd is a subfolde
     { CLAUDE_PROJECT_DIR: s.proj }
   );
   assert.equal(out, null);
+});
+
+test(
+  "win32 double-quoted absolute handoff redirect preserves backslashes",
+  { skip: process.platform !== "win32" },
+  () => {
+    const s = makeSession(160000);
+    const notePath = path.join(s.proj, ".handoff", "note.md");
+    assert.ok(notePath.includes("\\"), `expected backslash path: ${notePath}`);
+    assert.equal(s.run("PreToolUse", bash(`echo ok > "${notePath}"`)), null);
+    assert.equal(
+      s.run("PreToolUse", bash(`echo ok > "${path.join(s.proj, "src", "note.md")}"`))?.hookSpecificOutput?.permissionDecision,
+      "deny"
+    );
+
+    // Direct checks for double-quote backslash edge cases in Windows redirect targets
+    const { isSafeShellCommand } = require(HOOK);
+    const { loadConfig } = require(path.join(__dirname, "..", "hooks", "handoff-config.js"));
+    const cfg = loadConfig({ cwd: s.proj, env: cleanEnv() });
+    const doubled = notePath.replace(/\\/g, "\\\\");
+    assert.equal(isSafeShellCommand(`echo ok > "${doubled}"`, cfg), true);
+    assert.equal(isSafeShellCommand(`echo ok > "${path.join(s.proj, ".handoff", "a")}\\" ; npm test ; echo x"`, cfg), false);
+    assert.equal(isSafeShellCommand(`echo ok > "${path.join(s.proj, ".handoff", "a")}\\\`bar.md"`, cfg), false);
+    assert.equal(isSafeShellCommand(`echo ok > "${path.join(s.proj, ".handoff", "a")}\\$bar.md"`, cfg), false);
+  }
+);
+
+test("PreToolUse deny message names absolute handoff dir and git commit -m hint", () => {
+  const s = makeSession(160000);
+  const out = s.run("PreToolUse", bash("npm test"));
+  assert.ok(denied(out));
+  const reason = out.hookSpecificOutput.permissionDecisionReason;
+  assert.ok(reason.includes(path.join(s.proj, ".handoff")), `expected abs handoff dir in: ${reason}`);
+  assert.match(reason, /git commit -m.*plain string/i);
+});
+
+test("allows mkdir -p .handoff/logs and blocks redirects adjacent to fd duplication", () => {
+  const s = makeSession(160000);
+  assert.equal(s.run("PreToolUse", bash("mkdir -p .handoff/logs")), null);
+  for (const cmd of [
+    "echo hi 2>&1>src/x",
+    "echo hi 2>&1>>src/x",
+    "echo hi >&1>src/x",
+    "echo hi 2>&1>.handoff/a>src/x",
+  ]) {
+    assert.ok(denied(s.run("PreToolUse", bash(cmd))), `expected deny: ${cmd}`);
+  }
 });

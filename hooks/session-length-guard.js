@@ -23,10 +23,11 @@ const SAFE_GIT_SUBCMDS = new Set([
 const DANGEROUS_GIT_FLAGS = [
   /^-c$/, /^-c=/, /^--exec-path/, /^--upload-pack/, /^--receive-pack/,
   /^--git-dir/, /^--work-tree/, /^--config-env/, /^--paginate/,
+  /^--output(=|$)/, /^--ext-diff$/, /^--textconv$/,
 ];
 
-const DANGEROUS_BRANCH_FLAGS = new Set([
-  "-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy", "--force",
+const SAFE_BRANCH_FLAGS = new Set([
+  "-a", "-r", "-v", "-vv", "--show-current", "--list",
 ]);
 
 function safeSessionId(sid) {
@@ -130,7 +131,7 @@ function splitSafeSegments(raw) {
     }
 
     if (quote === '"') {
-      if (ch === "\\" && next !== undefined) {
+      if (ch === "\\" && next !== undefined && '"\\$`'.includes(next)) {
         cur += ch + next;
         i++;
         continue;
@@ -142,6 +143,7 @@ function splitSafeSegments(raw) {
     }
 
     // Outside quotes
+    if (ch === "\\" && (next === "'" || next === '"')) return null;
     if (ch === "'" || ch === '"') {
       quote = ch;
       cur += ch;
@@ -151,7 +153,7 @@ function splitSafeSegments(raw) {
     if ((ch === "$" || ch === "@" || ch === "<" || ch === ">") && next === "(") return null;
     if (ch === "{" || ch === "}") return null;
 
-    if (ch === ";" || ch === "\n") {
+    if (ch === ";" || ch === "\n" || ch === "\r") {
       segments.push(cur.trim());
       cur = "";
       continue;
@@ -186,73 +188,144 @@ function splitSafeSegments(raw) {
   return segments.filter(Boolean);
 }
 
-function tokenizeSegment(seg) {
-  const tokens = [];
-  let cur = "";
-  let quote = null;
-  let started = false;
-
-  for (let i = 0; i < seg.length; i++) {
-    const ch = seg[i];
-    const next = seg[i + 1];
-    if (quote === "'") {
-      if (ch === "'") quote = null;
-      else cur += ch;
-      continue;
-    }
-    if (quote === '"') {
-      if (ch === "\\" && next !== undefined) {
-        cur += next;
-        i++;
-      } else if (ch === '"') {
-        quote = null;
-      } else {
-        cur += ch;
-      }
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (started) {
-        tokens.push(cur);
-        cur = "";
-        started = false;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      started = true;
-      continue;
-    }
-    cur += ch;
-    started = true;
-  }
-  if (quote !== null) return null;
-  if (started) tokens.push(cur);
-  return tokens;
-}
-
 function isAllowedRedirectTarget(target, config) {
   if (!target) return false;
   const lower = target.toLowerCase();
   if (target === "/dev/null" || lower === "nul" || lower === "$null") return true;
+  if (
+    target.includes("$") ||
+    target.includes('"') ||
+    target.includes("`") ||
+    /%[^%]+%/.test(target)
+  ) {
+    return false;
+  }
   return isAllowedHandoffPath(target, config);
 }
 
-function stripAndValidateRedirects(tokens, config) {
-  const out = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (/^\d?>&\d$/.test(t)) continue;
-    const match = t.match(/^(?:\d*)(>>?\|?)(.*)$/);
-    if (match) {
-      const target = match[2] || tokens[++i];
-      if (!isAllowedRedirectTarget(target, config)) return null;
+function parseSegment(seg, config) {
+  const argv = [];
+  let cur = "";
+  let quote = null;
+  let started = false;
+  let curHasQuote = false;
+  let i = 0;
+
+  while (i < seg.length) {
+    const ch = seg[i];
+    const next = seg[i + 1];
+
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else cur += ch;
+      i++;
       continue;
     }
-    out.push(t);
+
+    if (quote === '"') {
+      if (ch === "\\" && next !== undefined && '"\\$`'.includes(next)) {
+        cur += next;
+        i += 2;
+      } else if (ch === '"') {
+        quote = null;
+        i++;
+      } else {
+        cur += ch;
+        i++;
+      }
+      continue;
+    }
+
+    if (/\s/.test(ch)) {
+      if (started) {
+        argv.push(cur);
+        cur = "";
+        started = false;
+        curHasQuote = false;
+      }
+      i++;
+      continue;
+    }
+
+    if (ch === ">") {
+      if (started && !curHasQuote && /^\d+$/.test(cur)) {
+        cur = "";
+        started = false;
+        curHasQuote = false;
+      } else if (started) {
+        argv.push(cur);
+        cur = "";
+        started = false;
+        curHasQuote = false;
+      }
+
+      let op = ">";
+      i++;
+      if (seg[i] === ">" || seg[i] === "|" || seg[i] === "&") {
+        op += seg[i];
+        i++;
+      }
+
+      while (i < seg.length && /\s/.test(seg[i])) i++;
+
+      let target = "";
+      let targetQuote = null;
+      while (i < seg.length) {
+        const tc = seg[i];
+        const tnext = seg[i + 1];
+        if (targetQuote === "'") {
+          if (tc === "'") targetQuote = null;
+          else target += tc;
+          i++;
+          continue;
+        }
+        if (targetQuote === '"') {
+          if (tc === "\\" && tnext !== undefined && '"\\$`'.includes(tnext)) {
+            target += tnext;
+            i += 2;
+          } else if (tc === '"') {
+            targetQuote = null;
+            i++;
+          } else {
+            target += tc;
+            i++;
+          }
+          continue;
+        }
+        if (/\s/.test(tc) || tc === ">") break;
+        if ("&|;<()\n\r".includes(tc)) return null;
+        if (tc === "'" || tc === '"') {
+          targetQuote = tc;
+          i++;
+          continue;
+        }
+        target += tc;
+        i++;
+      }
+
+      if (targetQuote !== null || !target) return null;
+      if (!(op === ">&" && /^\d+$/.test(target)) && !isAllowedRedirectTarget(target, config)) {
+        return null;
+      }
+      continue;
+    }
+
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      started = true;
+      curHasQuote = true;
+      i++;
+      continue;
+    }
+
+    cur += ch;
+    started = true;
+    i++;
   }
-  return out;
+
+  if (quote !== null) return null;
+  if (started) argv.push(cur);
+  return { argv, ok: true };
 }
 
 function isSafeGitArgs(args) {
@@ -262,11 +335,12 @@ function isSafeGitArgs(args) {
   }
   const sub = args[0];
   if (!SAFE_GIT_SUBCMDS.has(sub)) return false;
+  if (sub === "commit" && args.slice(1).includes("--amend")) return false;
   if (sub === "worktree" || sub === "stash") {
     return args[1] === "list";
   }
   if (sub === "branch") {
-    return args.slice(1).every((a) => !DANGEROUS_BRANCH_FLAGS.has(a));
+    return args.length === 1 || (args.length === 2 && SAFE_BRANCH_FLAGS.has(args[1]));
   }
   return true;
 }
@@ -284,10 +358,9 @@ function isSafeShellCommand(rawCommand, config) {
   const extra = new Set((config.extraShell || []).map((s) => s.toLowerCase()));
 
   for (const seg of segments) {
-    const rawTokens = tokenizeSegment(seg);
-    if (!rawTokens || rawTokens.length === 0) return false;
-    const tokens = stripAndValidateRedirects(rawTokens, config);
-    if (!tokens || tokens.length === 0) return false;
+    const parsed = parseSegment(seg, config);
+    if (!parsed || parsed.argv.length === 0) return false;
+    const tokens = parsed.argv;
 
     let idx = 0;
     if (extra.has(tokens[idx].toLowerCase())) {
@@ -389,7 +462,8 @@ function main() {
             permissionDecision: "deny",
             permissionDecisionReason:
               `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
-              `Only handoff work is allowed now: /handoff, files in ${config.handoffDir}/ or Claude project memory, safe git commands, and TaskStop. ` +
+              `Only handoff work is allowed now: /handoff, files in ${config.handoffAbsDir} or Claude project memory, safe git commands, and TaskStop. ` +
+              `Use git commit -m with a plain string. ` +
               `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
               `Only the user can extend it by typing "override length" (+${stepK}k).`,
           },
