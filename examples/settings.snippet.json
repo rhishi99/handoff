@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"~/.claude/hooks/session-length-guard.js\"",
+            "command": "node \"$HOME/.claude/hooks/session-length-guard.js\"",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"~/.claude/hooks/session-length-guard.js\"",
+            "command": "node \"$HOME/.claude/hooks/session-length-guard.js\"",
             "timeout": 10
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"~/.claude/hooks/session-length-guard.js\"",
+            "command": "node \"$HOME/.claude/hooks/session-length-guard.js\"",
             "timeout": 10
           }
         ]
@@ -38,18 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"~/.claude/hooks/resume-pointer.js\"",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"~/.claude/hooks/resume-pointer.js\"",
+            "command": "node \"$HOME/.claude/hooks/resume-pointer.js\"",
             "timeout": 10
           }
         ]

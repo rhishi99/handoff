@@ -8,6 +8,8 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "hygiene": "node scripts/hygiene.js",
+    "doctor": "node scripts/doctor.js"
   }
 }

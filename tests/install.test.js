@@ -11,8 +11,8 @@ function makeTarget() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "handoff-inst-"));
 }
 
-function runInstall(args) {
-  return spawnSync(process.execPath, [INSTALL, ...args], { encoding: "utf8" });
+function runInstall(args, opts = {}) {
+  return spawnSync(process.execPath, [INSTALL, ...args], { encoding: "utf8", ...opts });
 }
 
 test("fresh install copies files and writes valid settings.json", () => {
@@ -21,13 +21,14 @@ test("fresh install copies files and writes valid settings.json", () => {
     const r = runInstall(["--target", target]);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(fs.existsSync(path.join(target, "skills", "handoff", "SKILL.md")));
-    assert.ok(fs.existsSync(path.join(target, "hooks", "lib", "config.js")));
+    assert.ok(fs.existsSync(path.join(target, "hooks", "handoff-config.js")));
+    assert.equal(fs.existsSync(path.join(target, "hooks", "lib", "config.js")), false);
     assert.ok(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")));
     assert.ok(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")));
     const settings = JSON.parse(fs.readFileSync(path.join(target, "settings.json"), "utf8"));
     assert.equal(settings.hooks.PreToolUse.length, 1);
     assert.equal(settings.hooks.SessionStart.length, 1);
-    assert.equal(settings.hooks.PostCompact.length, 1);
+    assert.equal(settings.hooks.PostCompact, undefined);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
@@ -99,6 +100,7 @@ test("--uninstall removes only handoff files and hook entries", () => {
     assert.equal(runInstall(["--target", target, "--uninstall"]).status, 0);
 
     assert.equal(fs.existsSync(path.join(target, "skills", "handoff")), false);
+    assert.equal(fs.existsSync(path.join(target, "hooks", "handoff-config.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")), false);
     const settings = JSON.parse(fs.readFileSync(sp, "utf8"));
@@ -120,5 +122,193 @@ test("refuses to overwrite invalid settings.json", () => {
     assert.equal(fs.readFileSync(sp, "utf8"), "{invalid json");
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test("preserves foreign handlers and matchers in hook groups across install, re-install, and uninstall", () => {
+  const target = makeTarget();
+  try {
+    const sp = path.join(target, "settings.json");
+    const guardCmd = `node "${path.join(target, "hooks", "session-length-guard.js").split(path.sep).join("/")}"`;
+    fs.writeFileSync(sp, JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          { matcher: "Bash", hooks: [{ type: "command", command: "echo foreign" }] },
+          {
+            matcher: "Edit",
+            hooks: [
+              { type: "command", command: "echo foreign-edit" },
+              { type: "command", command: guardCmd, timeout: 5 },
+            ],
+          },
+        ],
+      },
+    }, null, 2));
+
+    assert.equal(runInstall(["--target", target]).status, 0);
+    let settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.PreToolUse.length, 2);
+    assert.equal(settings.hooks.PreToolUse[0].matcher, "Bash");
+    assert.deepEqual(settings.hooks.PreToolUse[0].hooks, [{ type: "command", command: "echo foreign" }]);
+    assert.equal(settings.hooks.PreToolUse[1].matcher, "Edit");
+    assert.equal(settings.hooks.PreToolUse[1].hooks.length, 2);
+    assert.deepEqual(settings.hooks.PreToolUse[1].hooks[0], { type: "command", command: "echo foreign-edit" });
+    assert.equal(settings.hooks.PreToolUse[1].hooks[1].timeout, 10);
+
+    assert.equal(runInstall(["--target", target]).status, 0);
+    settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.PreToolUse.length, 2);
+    assert.equal(settings.hooks.PreToolUse[1].matcher, "Edit");
+    assert.equal(settings.hooks.PreToolUse[1].hooks.length, 2);
+
+    assert.equal(runInstall(["--target", target, "--uninstall"]).status, 0);
+    settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.PreToolUse.length, 2);
+    assert.equal(settings.hooks.PreToolUse[0].matcher, "Bash");
+    assert.deepEqual(settings.hooks.PreToolUse[0].hooks, [{ type: "command", command: "echo foreign" }]);
+    assert.equal(settings.hooks.PreToolUse[1].matcher, "Edit");
+    assert.deepEqual(settings.hooks.PreToolUse[1].hooks, [{ type: "command", command: "echo foreign-edit" }]);
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test("matches exact script filename and ignores similarly named foreign scripts", () => {
+  const target = makeTarget();
+  try {
+    const sp = path.join(target, "settings.json");
+    fs.writeFileSync(sp, JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          { hooks: [{ type: "command", command: 'node "/tmp/my-session-length-guard.js"' }] },
+        ],
+        SessionStart: [
+          { hooks: [{ type: "command", command: 'node "/tmp/my-resume-pointer.js"' }] },
+        ],
+      },
+    }, null, 2));
+
+    assert.equal(runInstall(["--target", target]).status, 0);
+    let settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.PreToolUse.length, 2);
+    assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, 'node "/tmp/my-session-length-guard.js"');
+    assert.equal(settings.hooks.SessionStart.length, 2);
+    assert.equal(settings.hooks.SessionStart[0].hooks[0].command, 'node "/tmp/my-resume-pointer.js"');
+
+    assert.equal(runInstall(["--target", target]).status, 0);
+    settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.PreToolUse.length, 2);
+    assert.equal(settings.hooks.SessionStart.length, 2);
+
+    assert.equal(runInstall(["--target", target, "--uninstall"]).status, 0);
+    settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.PreToolUse.length, 1);
+    assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, 'node "/tmp/my-session-length-guard.js"');
+    assert.equal(settings.hooks.SessionStart.length, 1);
+    assert.equal(settings.hooks.SessionStart[0].hooks[0].command, 'node "/tmp/my-resume-pointer.js"');
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test("--project writes hook commands using $CLAUDE_PROJECT_DIR", () => {
+  const cwd = makeTarget();
+  try {
+    const r = runInstall(["--project"], { cwd });
+    assert.equal(r.status, 0, r.stderr);
+    const target = path.join(cwd, ".claude");
+    assert.ok(fs.existsSync(path.join(target, "skills", "handoff", "SKILL.md")));
+    assert.ok(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")));
+    assert.ok(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")));
+    const settings = JSON.parse(fs.readFileSync(path.join(target, "settings.json"), "utf8"));
+    const guardCmd = settings.hooks.PreToolUse[0].hooks[0].command;
+    const resumeCmd = settings.hooks.SessionStart[0].hooks[0].command;
+    assert.equal(guardCmd, 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/session-length-guard.js"');
+    assert.equal(resumeCmd, 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/resume-pointer.js"');
+    assert.equal(guardCmd.includes(cwd.split(path.sep).join("/")), false);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("backs up existing different SKILL.md and hook files before overwriting, and skips backup when identical", () => {
+  const target = makeTarget();
+  try {
+    const skillPath = path.join(target, "skills", "handoff", "SKILL.md");
+    const guardPath = path.join(target, "hooks", "session-length-guard.js");
+    fs.mkdirSync(path.dirname(skillPath), { recursive: true });
+    fs.mkdirSync(path.dirname(guardPath), { recursive: true });
+    fs.writeFileSync(skillPath, "custom skill content\n");
+    fs.writeFileSync(guardPath, "custom guard content\n");
+
+    assert.equal(runInstall(["--target", target]).status, 0);
+
+    const skillBaks = fs.readdirSync(path.dirname(skillPath)).filter((f) => f.startsWith("SKILL.md.bak-"));
+    const guardBaks = fs.readdirSync(path.dirname(guardPath)).filter((f) => f.startsWith("session-length-guard.js.bak-"));
+    assert.equal(skillBaks.length, 1);
+    assert.equal(guardBaks.length, 1);
+    assert.equal(fs.readFileSync(path.join(path.dirname(skillPath), skillBaks[0]), "utf8"), "custom skill content\n");
+    assert.equal(fs.readFileSync(path.join(path.dirname(guardPath), guardBaks[0]), "utf8"), "custom guard content\n");
+
+    assert.equal(runInstall(["--target", target]).status, 0);
+    const skillBaksAfter = fs.readdirSync(path.dirname(skillPath)).filter((f) => f.startsWith("SKILL.md.bak-"));
+    const guardBaksAfter = fs.readdirSync(path.dirname(guardPath)).filter((f) => f.startsWith("session-length-guard.js.bak-"));
+    assert.equal(skillBaksAfter.length, 1);
+    assert.equal(guardBaksAfter.length, 1);
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test("--no-resume on re-install removes earlier resume-pointer handler and file while preserving foreign SessionStart", () => {
+  const target = makeTarget();
+  try {
+    const sp = path.join(target, "settings.json");
+    assert.equal(runInstall(["--target", target]).status, 0);
+    assert.ok(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")));
+
+    assert.equal(runInstall(["--target", target, "--no-resume"]).status, 0);
+    assert.equal(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")), false);
+    let settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.SessionStart, undefined);
+
+    // Now test with a foreign SessionStart handler
+    fs.writeFileSync(sp, JSON.stringify({
+      hooks: {
+        SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: "echo foreign-start" }] }],
+      },
+    }, null, 2));
+    assert.equal(runInstall(["--target", target]).status, 0);
+    assert.equal(runInstall(["--target", target, "--no-resume"]).status, 0);
+    settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.SessionStart.length, 1);
+    assert.equal(settings.hooks.SessionStart[0].matcher, "startup");
+    assert.deepEqual(settings.hooks.SessionStart[0].hooks, [{ type: "command", command: "echo foreign-start" }]);
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test("--uninstall is a no-op when nothing is installed", () => {
+  const emptyTarget = makeTarget();
+  const foreignTarget = makeTarget();
+  try {
+    assert.equal(runInstall(["--target", emptyTarget, "--uninstall"]).status, 0);
+    assert.deepEqual(fs.readdirSync(emptyTarget), []);
+
+    const sp = path.join(foreignTarget, "settings.json");
+    const foreignContent = JSON.stringify({
+      hooks: {
+        PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo foreign" }] }],
+      },
+    }, null, 2);
+    fs.writeFileSync(sp, foreignContent);
+
+    assert.equal(runInstall(["--target", foreignTarget, "--uninstall"]).status, 0);
+    assert.deepEqual(fs.readdirSync(foreignTarget), ["settings.json"]);
+    assert.equal(fs.readFileSync(sp, "utf8"), foreignContent);
+  } finally {
+    fs.rmSync(emptyTarget, { recursive: true, force: true });
+    fs.rmSync(foreignTarget, { recursive: true, force: true });
   }
 });

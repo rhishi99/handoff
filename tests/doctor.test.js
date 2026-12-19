@@ -1,0 +1,402 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const { CONFIG_KEYS } = require("../hooks/handoff-config");
+
+const REPO_ROOT = path.resolve(__dirname, "..");
+const DOCTOR_SCRIPT = path.join(REPO_ROOT, "scripts", "doctor.js");
+const INSTALL_SCRIPT = path.join(REPO_ROOT, "scripts", "install.js");
+
+function makeTmp(prefix = "handoff-doc-") {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function writeJson(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(value, null, 2));
+}
+
+function makeEnv(claudeDir, extra = {}) {
+  const env = { ...process.env };
+  for (const def of CONFIG_KEYS) {
+    delete env[def.env];
+    delete env[def.pluginOption];
+  }
+  delete env.CLAUDE_PROJECT_DIR;
+  delete env.CLAUDE_PLUGIN_ROOT;
+  delete env.CLAUDE_CODE_ENTRYPOINT;
+  env.CLAUDE_CONFIG_DIR = claudeDir;
+  return { ...env, ...extra };
+}
+
+function runCli(args, { cwd, env }) {
+  return spawnSync(process.execPath, [DOCTOR_SCRIPT, ...args], {
+    cwd,
+    env,
+    encoding: "utf8",
+  });
+}
+
+function runInstall(claudeDir, projectDir) {
+  const env = makeEnv(claudeDir, {
+    HOME: projectDir,
+    USERPROFILE: projectDir,
+  });
+  return spawnSync(process.execPath, [INSTALL_SCRIPT, "--target", claudeDir], {
+    cwd: projectDir,
+    env,
+    encoding: "utf8",
+  });
+}
+
+function snapshotTree(rootDir) {
+  const entries = [];
+  function walk(dir) {
+    const names = fs.readdirSync(dir).sort();
+    for (const name of names) {
+      const full = path.join(dir, name);
+      const rel = path.relative(rootDir, full).split(path.sep).join("/");
+      const stat = fs.lstatSync(full);
+      if (stat.isDirectory()) {
+        entries.push({ rel, type: "dir" });
+        walk(full);
+      } else {
+        entries.push({
+          rel,
+          type: "file",
+          content: fs.readFileSync(full, "utf8"),
+        });
+      }
+    }
+  }
+  if (fs.existsSync(rootDir)) walk(rootDir);
+  return entries;
+}
+
+test("healthy default setup exits 0, prints every config key/source, and --json matches", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    const env = makeEnv(claudeDir);
+    const textRes = runCli([], { cwd: projectDir, env });
+    assert.equal(textRes.status, 0, textRes.stderr || textRes.stdout);
+    for (const def of CONFIG_KEYS) {
+      assert.ok(
+        textRes.stdout.includes(def.key),
+        `text output should include config key ${def.key}`
+      );
+      assert.ok(
+        textRes.stdout.includes("default"),
+        `text output should include source for ${def.key}`
+      );
+    }
+
+    const jsonRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(jsonRes.status, 0, jsonRes.stderr || jsonRes.stdout);
+    const parsed = JSON.parse(jsonRes.stdout);
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.problems, []);
+    for (const def of CONFIG_KEYS) {
+      assert.ok(parsed.config[def.key], `JSON config should include ${def.key}`);
+      assert.equal(parsed.config[def.key].source, "default");
+    }
+    assert.equal(parsed.config.enabled.value, true);
+    assert.equal(parsed.config.mode.value, "block");
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("reports effective config values and exact source across all 5 tiers", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    writeJson(path.join(claudeDir, "handoff", "config.json"), {
+      mode: "warn",
+      warnTokens: 80000,
+      gate: { allowTools: ["Read"] },
+    });
+    writeJson(path.join(projectDir, ".handoff", "config.json"), {
+      warnTokens: 90000,
+      layout: "default",
+    });
+    const env = makeEnv(claudeDir, {
+      HANDOFF_ENABLED: "false",
+      CLAUDE_PLUGIN_OPTION_STEP_TOKENS: "15000",
+    });
+
+    const jsonRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(jsonRes.status, 0, jsonRes.stderr || jsonRes.stdout);
+    const parsed = JSON.parse(jsonRes.stdout);
+
+    assert.deepEqual(parsed.config.enabled, { value: false, source: "env" });
+    assert.deepEqual(parsed.config.stepTokens, { value: 15000, source: "plugin" });
+    assert.deepEqual(parsed.config.warnTokens, { value: 90000, source: "project" });
+    assert.deepEqual(parsed.config.layout, { value: "default", source: "project" });
+    assert.deepEqual(parsed.config.mode, { value: "warn", source: "user" });
+    assert.deepEqual(parsed.config["gate.allowTools"], { value: ["Read"], source: "user" });
+    assert.deepEqual(parsed.config.resume, { value: true, source: "default" });
+
+    const textRes = runCli([], { cwd: projectDir, env });
+    assert.equal(textRes.status, 0);
+    assert.match(textRes.stdout, /enabled.*false.*env/);
+    assert.match(textRes.stdout, /stepTokens.*15000.*plugin/);
+    assert.match(textRes.stdout, /warnTokens.*90000.*project/);
+    assert.match(textRes.stdout, /mode.*"warn".*user/);
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("reports Node below 18 with fix instruction", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    const { runDoctor } = require("../scripts/doctor");
+    const result = runDoctor({
+      cwd: projectDir,
+      env: makeEnv(claudeDir),
+      nodeVersion: "16.20.2",
+    });
+    assert.equal(result.ok, false);
+    const problem = result.problems.find((p) => /node/i.test(p.message) && /18/.test(p.message));
+    assert.ok(problem, "should report Node < 18");
+    assert.ok(problem.fix && problem.fix.length > 5, "problem should include fix instruction");
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("reports invalid config JSON and non-object config root", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    fs.mkdirSync(path.join(projectDir, ".handoff"), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, ".handoff", "config.json"), "{ invalid json");
+    writeJson(path.join(claudeDir, "handoff", "config.json"), ["not", "an", "object"]);
+
+    const env = makeEnv(claudeDir);
+    const textRes = runCli([], { cwd: projectDir, env });
+    assert.equal(textRes.status, 1);
+    const problemLines = textRes.stdout
+      .split(/\r?\n/)
+      .filter((line) => /^\s*-\s+/.test(line));
+    assert.ok(problemLines.length >= 2);
+    for (const line of problemLines) {
+      assert.match(line, /fix:/i, `each problem line must say how to fix it: ${line}`);
+    }
+
+    const jsonRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(jsonRes.status, 1);
+    const parsed = JSON.parse(jsonRes.stdout);
+    assert.equal(parsed.ok, false);
+    assert.ok(parsed.problems.some((p) => /invalid json/i.test(p.message)));
+    assert.ok(parsed.problems.some((p) => /object/i.test(p.message)));
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("reports unknown keys, wrong-type keys, and invalid env values", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    writeJson(path.join(projectDir, ".handoff", "config.json"), {
+      unknownFlag: true,
+      warnTokens: "fast",
+      gate: { nope: 1, exemptSubagents: "yes" },
+    });
+    const env = makeEnv(claudeDir, {
+      HANDOFF_BLOCK_TOKENS: "not-a-number",
+    });
+
+    const jsonRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(jsonRes.status, 1);
+    const parsed = JSON.parse(jsonRes.stdout);
+    assert.equal(parsed.ok, false);
+    assert.ok(parsed.problems.some((p) => p.message.includes("unknownFlag")));
+    assert.ok(parsed.problems.some((p) => p.message.includes("warnTokens")));
+    assert.ok(parsed.problems.some((p) => p.message.includes("gate.nope")));
+    assert.ok(parsed.problems.some((p) => p.message.includes("gate.exemptSubagents")));
+    assert.ok(parsed.problems.some((p) => p.message.includes("HANDOFF_BLOCK_TOKENS")));
+    for (const p of parsed.problems) {
+      assert.ok(p.fix && p.fix.length > 5);
+    }
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("reports missing hook script and stays healthy after valid install", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    const installRes = runInstall(claudeDir, projectDir);
+    assert.equal(installRes.status, 0, installRes.stderr);
+    assert.ok(installRes.stdout.includes(claudeDir), "install should target temporary claudeDir");
+    assert.ok(fs.existsSync(path.join(claudeDir, "settings.json")));
+
+    // Add a similarly named foreign script that does not exist; should be ignored
+    const settingsPath = path.join(claudeDir, "settings.json");
+    const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+    settings.hooks.PreToolUse.push({
+      hooks: [{ type: "command", command: "node \"/nonexistent/my-session-length-guard.js\"" }],
+    });
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+
+    const env = makeEnv(claudeDir);
+    const healthyRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(healthyRes.status, 0, healthyRes.stdout);
+
+    // Now delete the installed session-length-guard.js
+    fs.unlinkSync(path.join(claudeDir, "hooks", "session-length-guard.js"));
+    const brokenRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(brokenRes.status, 1);
+    const parsed = JSON.parse(brokenRes.stdout);
+    assert.ok(
+      parsed.problems.some((p) => /missing hook script/i.test(p.message) && /session-length-guard\.js/.test(p.message))
+    );
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("reports when both plugin and copied install are active", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    const installRes = runInstall(claudeDir, projectDir);
+    assert.equal(installRes.status, 0, installRes.stderr);
+    assert.ok(installRes.stdout.includes(claudeDir), "install should target temporary claudeDir");
+
+    // Case 1: enabledPlugins in settings.json
+    const settingsPath = path.join(claudeDir, "settings.json");
+    const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+    settings.enabledPlugins = { "handoff@handoff-marketplace": true };
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+
+    const env = makeEnv(claudeDir);
+    const res1 = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(res1.status, 1);
+    const parsed1 = JSON.parse(res1.stdout);
+    assert.ok(parsed1.problems.some((p) => /both.*plugin.*copied/i.test(p.message)));
+
+    // Case 2: CLAUDE_PLUGIN_ROOT active without enabledPlugins
+    delete settings.enabledPlugins;
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+    const res2 = runCli(["--json"], {
+      cwd: projectDir,
+      env: makeEnv(claudeDir, { CLAUDE_PLUGIN_ROOT: REPO_ROOT }),
+    });
+    assert.equal(res2.status, 1);
+    const parsed2 = JSON.parse(res2.stdout);
+    assert.ok(parsed2.problems.some((p) => /both.*plugin.*copied/i.test(p.message)));
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("reports handoff dir not writable", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    // Cross-platform: handoffDir points to an existing regular file
+    fs.writeFileSync(path.join(projectDir, ".handoff"), "not a directory");
+    const env = makeEnv(claudeDir);
+    const res = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(res.status, 1);
+    const parsed = JSON.parse(res.stdout);
+    assert.ok(parsed.problems.some((p) => /handoff/i.test(p.message) && /not a directory|not writable/i.test(p.message)));
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+if (process.platform !== "win32") {
+  test("reports read-only handoff directory on POSIX", () => {
+    const projectDir = makeTmp("handoff-doc-proj-");
+    const claudeDir = makeTmp("handoff-doc-cfg-");
+    const handoffDir = path.join(projectDir, ".handoff");
+    try {
+      fs.mkdirSync(handoffDir, { recursive: true });
+      fs.chmodSync(handoffDir, 0o555);
+      const res = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+      assert.equal(res.status, 1);
+      const parsed = JSON.parse(res.stdout);
+      assert.ok(parsed.problems.some((p) => /not writable/i.test(p.message)));
+    } finally {
+      try {
+        fs.chmodSync(handoffDir, 0o755);
+      } catch {}
+      fs.rmSync(projectDir, { recursive: true, force: true });
+      fs.rmSync(claudeDir, { recursive: true, force: true });
+    }
+  });
+}
+
+test("writes nothing to project or claude temp trees", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    writeJson(path.join(projectDir, ".handoff", "config.json"), { mode: "warn" });
+    writeJson(path.join(claudeDir, "handoff", "config.json"), { stepTokens: 20000 });
+
+    const beforeProj = snapshotTree(projectDir);
+    const beforeClaude = snapshotTree(claudeDir);
+
+    const env = makeEnv(claudeDir);
+    const res1 = runCli([], { cwd: projectDir, env });
+    assert.equal(res1.status, 0);
+    const res2 = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(res2.status, 0);
+
+    assert.deepEqual(snapshotTree(projectDir), beforeProj);
+    assert.deepEqual(snapshotTree(claudeDir), beforeClaude);
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("resolves CLAUDE_CONFIG_DIR when set and falls back to ~/.claude when unset", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  const homeDir = makeTmp("handoff-doc-home-");
+  try {
+    const customRes = runCli(["--json"], {
+      cwd: projectDir,
+      env: makeEnv(`  ${claudeDir}  `),
+    });
+    assert.equal(customRes.status, 0, customRes.stderr || customRes.stdout);
+    const customParsed = JSON.parse(customRes.stdout);
+    assert.equal(customParsed.claudeDir, path.resolve(claudeDir));
+
+    const unsetEnv = makeEnv(claudeDir, { HOME: homeDir, USERPROFILE: homeDir });
+    delete unsetEnv.CLAUDE_CONFIG_DIR;
+    const defaultRes = runCli(["--json"], {
+      cwd: projectDir,
+      env: unsetEnv,
+    });
+    assert.equal(defaultRes.status, 0, defaultRes.stderr || defaultRes.stdout);
+    const defaultParsed = JSON.parse(defaultRes.stdout);
+    assert.equal(defaultParsed.claudeDir, path.join(homeDir, ".claude"));
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  }
+});

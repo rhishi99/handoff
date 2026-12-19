@@ -2,6 +2,69 @@
   "name": "handoff",
   "version": "0.1.0",
   "description": "Standardized /handoff skill with a token-aware session-length guard and resume pointer hook for Claude Code.",
+  "repository": "https://github.com/rhishi99/handoff",
   "license": "MIT",
-  "keywords": ["claude-code", "handoff", "context", "tokens", "hooks"]
+  "keywords": ["claude-code", "handoff", "context", "tokens", "hooks"],
+  "userConfig": {
+    "enabled": {
+      "type": "boolean",
+      "title": "Enable handoff hooks",
+      "description": "Enable or disable the session-length guard and resume pointer hooks.",
+      "default": true,
+      "required": false
+    },
+    "resume": {
+      "type": "boolean",
+      "title": "Show resume pointer",
+      "description": "Emit a one-line resume pointer on SessionStart when a handoff file exists.",
+      "default": true,
+      "required": false
+    },
+    "mode": {
+      "type": "string",
+      "title": "Guard mode",
+      "description": "Set to 'block' to deny non-handoff tools past blockTokens, or 'warn' to notify only.",
+      "default": "block",
+      "required": false
+    },
+    "layout": {
+      "type": "string",
+      "title": "Handoff layout",
+      "description": "Layout format: 'default' or 'obsidian'. Leave unset to auto-detect.",
+      "required": false
+    },
+    "handoff_dir": {
+      "type": "string",
+      "title": "Handoff directory",
+      "description": "Directory for handoff notes. Leave unset to derive from layout (.handoff or obsidian-memory).",
+      "required": false
+    },
+    "warn_tokens": {
+      "type": "number",
+      "title": "Warn token threshold",
+      "description": "Context token count at which the first warning fires.",
+      "default": 100000,
+      "required": false
+    },
+    "wrap_tokens": {
+      "type": "number",
+      "title": "Wrap token threshold",
+      "description": "Context token count at which the wrap-up warning fires.",
+      "default": 130000,
+      "required": false
+    },
+    "block_tokens": {
+      "type": "number",
+      "title": "Block token threshold",
+      "description": "Context token count at which blocking begins. Leave unset to use 150000 (200000 in sdk* headless mode).",
+      "required": false
+    },
+    "step_tokens": {
+      "type": "number",
+      "title": "Reminder step tokens",
+      "description": "Token interval between reminders past blockTokens and for override length extensions.",
+      "default": 30000,
+      "required": false
+    }
+  }
 }

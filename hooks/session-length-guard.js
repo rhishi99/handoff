@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { loadConfig, isAllowedHandoffPath } = require("./lib/config");
+const { loadConfig, loadLogTemplate, isAllowedHandoffPath, formatMessage } = require("./handoff-config");
 
 const CHUNK_BYTES = 400000;
 const MAX_SCAN_BYTES = 16 * 1024 * 1024;
@@ -23,10 +23,11 @@ const SAFE_GIT_SUBCMDS = new Set([
 const DANGEROUS_GIT_FLAGS = [
   /^-c$/, /^-c=/, /^--exec-path/, /^--upload-pack/, /^--receive-pack/,
   /^--git-dir/, /^--work-tree/, /^--config-env/, /^--paginate/,
+  /^--output(=|$)/, /^--ext-diff$/, /^--textconv$/,
 ];
 
-const DANGEROUS_BRANCH_FLAGS = new Set([
-  "-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy", "--force",
+const SAFE_BRANCH_FLAGS = new Set([
+  "-a", "-r", "-v", "-vv", "--show-current", "--list",
 ]);
 
 function safeSessionId(sid) {
@@ -54,13 +55,20 @@ function markAt(n, config) {
     : marks[marks.length - 1] + (n - marks.length) * config.stepTokens;
 }
 
-function usageTokensFromLine(lineBuf) {
+const COMPACT_BOUNDARY = Symbol("COMPACT_BOUNDARY");
+
+function inspectTranscriptLine(lineBuf) {
   if (!lineBuf || lineBuf.length === 0) return null;
-  if (lineBuf.indexOf('"usage"') === -1) return null;
+  const hasBoundary = lineBuf.indexOf('"compact_boundary"') !== -1;
+  const hasUsage = lineBuf.indexOf('"usage"') !== -1;
+  if (!hasBoundary && !hasUsage) return null;
   try {
     const d = JSON.parse(lineBuf.toString("utf8"));
+    if (d && d.type === "system" && d.subtype === "compact_boundary") {
+      return COMPACT_BOUNDARY;
+    }
     const u = d && d.message && d.message.usage;
-    if (d.type !== "assistant" || !u) return null;
+    if (!d || d.type !== "assistant" || !u) return null;
     return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   } catch {
     return null;
@@ -91,16 +99,18 @@ function lastContextTokens(file) {
         const nl = buf.lastIndexOf(0x0a, end - 1);
         if (nl === -1) {
           if (pos === 0) {
-            const tokens = usageTokensFromLine(buf.subarray(0, end));
-            if (tokens !== null) return tokens;
+            const res = inspectTranscriptLine(buf.subarray(0, end));
+            if (res === COMPACT_BOUNDARY) return 0;
+            if (res !== null) return res;
           } else {
             carry = buf.subarray(0, end);
           }
           break;
         }
         const line = buf.subarray(nl + 1, end);
-        const tokens = usageTokensFromLine(line);
-        if (tokens !== null) return tokens;
+        const res = inspectTranscriptLine(line);
+        if (res === COMPACT_BOUNDARY) return 0;
+        if (res !== null) return res;
         end = nl;
         if (end === 0 && pos > 0) carry = Buffer.alloc(0);
       }
@@ -130,7 +140,7 @@ function splitSafeSegments(raw) {
     }
 
     if (quote === '"') {
-      if (ch === "\\" && next !== undefined) {
+      if (ch === "\\" && next !== undefined && '"\\$`'.includes(next)) {
         cur += ch + next;
         i++;
         continue;
@@ -142,6 +152,7 @@ function splitSafeSegments(raw) {
     }
 
     // Outside quotes
+    if (ch === "\\" && (next === "'" || next === '"')) return null;
     if (ch === "'" || ch === '"') {
       quote = ch;
       cur += ch;
@@ -151,7 +162,7 @@ function splitSafeSegments(raw) {
     if ((ch === "$" || ch === "@" || ch === "<" || ch === ">") && next === "(") return null;
     if (ch === "{" || ch === "}") return null;
 
-    if (ch === ";" || ch === "\n") {
+    if (ch === ";" || ch === "\n" || ch === "\r") {
       segments.push(cur.trim());
       cur = "";
       continue;
@@ -186,73 +197,144 @@ function splitSafeSegments(raw) {
   return segments.filter(Boolean);
 }
 
-function tokenizeSegment(seg) {
-  const tokens = [];
-  let cur = "";
-  let quote = null;
-  let started = false;
-
-  for (let i = 0; i < seg.length; i++) {
-    const ch = seg[i];
-    const next = seg[i + 1];
-    if (quote === "'") {
-      if (ch === "'") quote = null;
-      else cur += ch;
-      continue;
-    }
-    if (quote === '"') {
-      if (ch === "\\" && next !== undefined) {
-        cur += next;
-        i++;
-      } else if (ch === '"') {
-        quote = null;
-      } else {
-        cur += ch;
-      }
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (started) {
-        tokens.push(cur);
-        cur = "";
-        started = false;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      started = true;
-      continue;
-    }
-    cur += ch;
-    started = true;
-  }
-  if (quote !== null) return null;
-  if (started) tokens.push(cur);
-  return tokens;
-}
-
 function isAllowedRedirectTarget(target, config) {
   if (!target) return false;
   const lower = target.toLowerCase();
   if (target === "/dev/null" || lower === "nul" || lower === "$null") return true;
+  if (
+    target.includes("$") ||
+    target.includes('"') ||
+    target.includes("`") ||
+    /%[^%]+%/.test(target)
+  ) {
+    return false;
+  }
   return isAllowedHandoffPath(target, config);
 }
 
-function stripAndValidateRedirects(tokens, config) {
-  const out = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (/^\d?>&\d$/.test(t)) continue;
-    const match = t.match(/^(?:\d*)(>>?\|?)(.*)$/);
-    if (match) {
-      const target = match[2] || tokens[++i];
-      if (!isAllowedRedirectTarget(target, config)) return null;
+function parseSegment(seg, config) {
+  const argv = [];
+  let cur = "";
+  let quote = null;
+  let started = false;
+  let curHasQuote = false;
+  let i = 0;
+
+  while (i < seg.length) {
+    const ch = seg[i];
+    const next = seg[i + 1];
+
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else cur += ch;
+      i++;
       continue;
     }
-    out.push(t);
+
+    if (quote === '"') {
+      if (ch === "\\" && next !== undefined && '"\\$`'.includes(next)) {
+        cur += next;
+        i += 2;
+      } else if (ch === '"') {
+        quote = null;
+        i++;
+      } else {
+        cur += ch;
+        i++;
+      }
+      continue;
+    }
+
+    if (/\s/.test(ch)) {
+      if (started) {
+        argv.push(cur);
+        cur = "";
+        started = false;
+        curHasQuote = false;
+      }
+      i++;
+      continue;
+    }
+
+    if (ch === ">") {
+      if (started && !curHasQuote && /^\d+$/.test(cur)) {
+        cur = "";
+        started = false;
+        curHasQuote = false;
+      } else if (started) {
+        argv.push(cur);
+        cur = "";
+        started = false;
+        curHasQuote = false;
+      }
+
+      let op = ">";
+      i++;
+      if (seg[i] === ">" || seg[i] === "|" || seg[i] === "&") {
+        op += seg[i];
+        i++;
+      }
+
+      while (i < seg.length && /\s/.test(seg[i])) i++;
+
+      let target = "";
+      let targetQuote = null;
+      while (i < seg.length) {
+        const tc = seg[i];
+        const tnext = seg[i + 1];
+        if (targetQuote === "'") {
+          if (tc === "'") targetQuote = null;
+          else target += tc;
+          i++;
+          continue;
+        }
+        if (targetQuote === '"') {
+          if (tc === "\\" && tnext !== undefined && '"\\$`'.includes(tnext)) {
+            target += tnext;
+            i += 2;
+          } else if (tc === '"') {
+            targetQuote = null;
+            i++;
+          } else {
+            target += tc;
+            i++;
+          }
+          continue;
+        }
+        if (/\s/.test(tc) || tc === ">") break;
+        if ("&|;<()\n\r".includes(tc)) return null;
+        if (tc === "'" || tc === '"') {
+          targetQuote = tc;
+          i++;
+          continue;
+        }
+        target += tc;
+        i++;
+      }
+
+      if (targetQuote !== null || !target) return null;
+      if (!(op === ">&" && /^\d+$/.test(target)) && !isAllowedRedirectTarget(target, config)) {
+        return null;
+      }
+      continue;
+    }
+
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      started = true;
+      curHasQuote = true;
+      i++;
+      continue;
+    }
+
+    cur += ch;
+    started = true;
+    i++;
   }
-  return out;
+
+  if (quote !== null) return null;
+  if (started) argv.push(cur);
+  return { argv, ok: true };
 }
 
 function isSafeGitArgs(args) {
@@ -262,11 +344,12 @@ function isSafeGitArgs(args) {
   }
   const sub = args[0];
   if (!SAFE_GIT_SUBCMDS.has(sub)) return false;
+  if (sub === "commit" && args.slice(1).includes("--amend")) return false;
   if (sub === "worktree" || sub === "stash") {
     return args[1] === "list";
   }
   if (sub === "branch") {
-    return args.slice(1).every((a) => !DANGEROUS_BRANCH_FLAGS.has(a));
+    return args.length === 1 || (args.length === 2 && SAFE_BRANCH_FLAGS.has(args[1]));
   }
   return true;
 }
@@ -276,18 +359,112 @@ function isSafeMkdirArgs(args, config) {
   return targets.length > 0 && targets.every((t) => isAllowedHandoffPath(t, config));
 }
 
+function normCase(p) {
+  return process.platform === "win32" ? p.toLowerCase() : p;
+}
+
+function hasAnyShellOperator(raw) {
+  let quote = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const next = raw[i + 1];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === "\\" && next !== undefined && '"\\$`'.includes(next)) {
+        i++;
+        continue;
+      }
+      if ((ch === "$" && next === "(") || ch === "`") return true;
+      if (ch === '"') quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (";|&<>\n\r`{}".includes(ch)) return true;
+    if ((ch === "$" || ch === "@") && next === "(") return true;
+  }
+  return quote !== null;
+}
+
+function getAllowedCheckNotePaths(config) {
+  const rel = path.join("skills", "handoff", "scripts", "check-note.js");
+  const roots = [
+    path.resolve(__dirname, ".."),
+    config.projectRoot,
+  ];
+  const pluginRoot = typeof process.env.CLAUDE_PLUGIN_ROOT === "string"
+    ? process.env.CLAUDE_PLUGIN_ROOT.trim()
+    : "";
+  if (pluginRoot) roots.push(path.resolve(pluginRoot));
+
+  const cfgDir = typeof process.env.CLAUDE_CONFIG_DIR === "string"
+    ? process.env.CLAUDE_CONFIG_DIR.trim()
+    : "";
+  roots.push(cfgDir ? path.resolve(cfgDir) : path.join(os.homedir(), ".claude"));
+
+  return roots.map((root) => path.resolve(root, rel));
+}
+
+function isAllowedCheckNoteScript(scriptArg, config) {
+  if (!scriptArg || typeof scriptArg !== "string") return false;
+  if (scriptArg.includes("$") || scriptArg.includes("`") || /%[^%]+%/.test(scriptArg)) {
+    return false;
+  }
+  const rel = path.join("skills", "handoff", "scripts", "check-note.js");
+  const candidate = path.resolve(config.projectRoot, scriptArg);
+  const candidateNorm = normCase(candidate);
+  const allowed = getAllowedCheckNotePaths(config);
+  const match = allowed.find((p) => normCase(p) === candidateNorm);
+  if (!match) return false;
+
+  try {
+    if (fs.existsSync(candidate)) {
+      const real = normCase(fs.realpathSync(candidate));
+      const rootDir = path.resolve(match, "..", "..", "..", "..");
+      const expectedReal = normCase(path.join(fs.realpathSync(rootDir), rel));
+      return real === expectedReal;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function isAllowedCheckNoteCommand(rawCommand, config) {
+  if (hasAnyShellOperator(rawCommand)) return false;
+  const parsed = parseSegment(rawCommand.trim(), config);
+  if (!parsed || parsed.argv.length < 3) return false;
+
+  const cmd = parsed.argv[0].toLowerCase();
+  if (cmd !== "node" && cmd !== "node.exe") return false;
+
+  if (!isAllowedCheckNoteScript(parsed.argv[1], config)) return false;
+
+  const targets = parsed.argv.slice(2);
+  return targets.every((arg) => {
+    if (!arg || arg.startsWith("-")) return false;
+    if (arg.includes("$") || arg.includes("`") || /%[^%]+%/.test(arg)) return false;
+    return isAllowedHandoffPath(arg, config);
+  });
+}
+
 function isSafeShellCommand(rawCommand, config) {
   if (typeof rawCommand !== "string" || !rawCommand.trim()) return false;
+  if (isAllowedCheckNoteCommand(rawCommand, config)) return true;
   const segments = splitSafeSegments(rawCommand);
   if (!segments || segments.length === 0) return false;
 
   const extra = new Set((config.extraShell || []).map((s) => s.toLowerCase()));
 
   for (const seg of segments) {
-    const rawTokens = tokenizeSegment(seg);
-    if (!rawTokens || rawTokens.length === 0) return false;
-    const tokens = stripAndValidateRedirects(rawTokens, config);
-    if (!tokens || tokens.length === 0) return false;
+    const parsed = parseSegment(seg, config);
+    if (!parsed || parsed.argv.length === 0) return false;
+    const tokens = parsed.argv;
 
     let idx = 0;
     if (extra.has(tokens[idx].toLowerCase())) {
@@ -314,11 +491,31 @@ function isSafeShellCommand(rawCommand, config) {
   return true;
 }
 
+function isAllowedTemplateReadPath(targetPath, config) {
+  if (!targetPath || typeof targetPath !== "string") return false;
+  if (!config || !config.templatePath) return false;
+  const tpl = loadLogTemplate(config);
+  if (tpl.source !== "custom" || !tpl.path) return false;
+  const candidate = path.resolve(config.projectRoot, targetPath.trim());
+  return normCase(candidate) === normCase(tpl.path);
+}
+
 function isHandoffWork(tool, inp, config) {
+  if (
+    typeof tool === "string" &&
+    config.gate &&
+    Array.isArray(config.gate.allowTools) &&
+    config.gate.allowTools.includes(tool)
+  ) {
+    return true;
+  }
   if (/^(TaskStop|ToolSearch|AskUserQuestion|SendUserFile)$/.test(tool)) return true;
   if (tool === "Skill") return inp.skill === "handoff" || inp.skill === "handoff:handoff";
   if (/^(Read|Write|Edit|Glob|Grep)$/.test(tool)) {
-    return isAllowedHandoffPath(inp.file_path || inp.path || "", config);
+    const target = inp.file_path || inp.path || "";
+    if (isAllowedHandoffPath(target, config)) return true;
+    if (tool === "Read" && isAllowedTemplateReadPath(target, config)) return true;
+    return false;
   }
   if (/^(Bash|PowerShell)$/.test(tool)) {
     return isSafeShellCommand(inp.command || "", config);
@@ -328,122 +525,163 @@ function isHandoffWork(tool, inp, config) {
 
 function main() {
   let raw = "";
+  process.stdin.on("error", () => process.exit(0));
   process.stdin.on("data", (d) => (raw += d));
   process.stdin.on("end", () => {
-    let data;
     try {
-      data = JSON.parse(raw);
-    } catch {
-      process.exit(0);
-    }
-    if (!data || typeof data !== "object") process.exit(0);
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        process.exit(0);
+      }
+      if (!data || typeof data !== "object") process.exit(0);
 
-    const transcript = data.transcript_path;
-    const sid = safeSessionId(data.session_id);
-    const event = data.hook_event_name || "UserPromptSubmit";
-    if (!transcript || !data.session_id || !fs.existsSync(transcript)) process.exit(0);
+      const transcript = data.transcript_path;
+      const sid = safeSessionId(data.session_id);
+      const event = data.hook_event_name || "UserPromptSubmit";
+      if (!transcript || !data.session_id || !fs.existsSync(transcript)) process.exit(0);
 
-    const config = loadConfig({ cwd: data.cwd, env: process.env });
+      const config = loadConfig({ cwd: data.cwd, env: process.env });
+      if (!config.enabled) process.exit(0);
+      const skillCmd = process.env.CLAUDE_PLUGIN_ROOT ? "/handoff:handoff" : "/handoff";
 
-    let ctx = 0;
-    try {
-      ctx = lastContextTokens(transcript);
-    } catch {
-      process.exit(0);
-    }
+      let ctx = 0;
+      try {
+        ctx = lastContextTokens(transcript);
+      } catch {
+        process.exit(0);
+      }
 
-    const overrideFile = path.join(STATE_DIR, `${sid}.override`);
-    const stateFile = path.join(STATE_DIR, `${sid}.txt`);
+      const overrideFile = path.join(STATE_DIR, `${sid}.override`);
+      const stateFile = path.join(STATE_DIR, `${sid}.txt`);
 
-    if (event === "UserPromptSubmit" && /^\s*override length\b/i.test(data.prompt || "")) {
+      if (event === "UserPromptSubmit" && /^\s*override length\b/i.test(data.prompt || "")) {
+        try {
+          fs.mkdirSync(STATE_DIR, { recursive: true });
+          pruneOldState();
+          const nextLimit = Math.max(ctx, config.blockTokens) + config.stepTokens;
+          fs.writeFileSync(overrideFile, String(nextLimit));
+          const nk = Math.round(nextLimit / 1000);
+          console.log(JSON.stringify({
+            systemMessage: `Session length limit extended to ${nk}k tokens for this session.`,
+            hookSpecificOutput: {
+              hookEventName: event,
+              additionalContext: `User extended the session length block limit to ${nk}k tokens.`,
+            },
+          }));
+        } catch {}
+        process.exit(0);
+      }
+
+      if (event === "PreToolUse") {
+        if (config.mode !== "block") process.exit(0);
+        let limit = config.blockTokens;
+        try {
+          limit = Math.max(limit, Number(fs.readFileSync(overrideFile, "utf8")) || 0);
+        } catch {}
+        const exemptSubagent = Boolean(data.agent_id) && config.gate.exemptSubagents;
+        if (ctx >= limit && !exemptSubagent && !isHandoffWork(data.tool_name, data.tool_input || {}, config)) {
+          const k = Math.round(ctx / 1000);
+          const lk = Math.round(limit / 1000);
+          const stepK = Math.round(config.stepTokens / 1000);
+          const reason = config.messages.block
+            ? formatMessage(config.messages.block, {
+                tokens: `${k}k`,
+                limit: `${lk}k`,
+                dir: config.handoffDir,
+                command: skillCmd,
+              })
+            : `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
+              `Only handoff work is allowed now: ${skillCmd}, files in ${config.handoffAbsDir} or Claude project memory, safe git commands, and TaskStop. ` +
+              `Use git commit -m with a plain string. ` +
+              `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
+              `Only the user can extend it by typing "override length" (+${stepK}k).`;
+          console.log(JSON.stringify({
+            hookSpecificOutput: {
+              hookEventName: event,
+              permissionDecision: "deny",
+              permissionDecisionReason: reason,
+            },
+          }));
+        }
+        process.exit(0);
+      }
+
+      let bucket = 0;
+      while (ctx >= markAt(bucket + 1, config)) bucket++;
+
+      let last = 0;
+      try {
+        last = parseInt(fs.readFileSync(stateFile, "utf8"), 10) || 0;
+      } catch {}
+
+      if (bucket < last) {
+        try {
+          fs.mkdirSync(STATE_DIR, { recursive: true });
+          pruneOldState();
+          fs.writeFileSync(stateFile, String(bucket));
+        } catch {}
+        process.exit(0);
+      }
+
+      if (bucket < 1 || bucket <= last) process.exit(0);
+
       try {
         fs.mkdirSync(STATE_DIR, { recursive: true });
         pruneOldState();
-        const nextLimit = Math.max(ctx, config.blockTokens) + config.stepTokens;
-        fs.writeFileSync(overrideFile, String(nextLimit));
-        const nk = Math.round(nextLimit / 1000);
-        console.log(JSON.stringify({
-          systemMessage: `Session length limit extended to ${nk}k tokens for this session.`,
-          hookSpecificOutput: {
-            hookEventName: event,
-            additionalContext: `User extended the session length block limit to ${nk}k tokens.`,
-          },
-        }));
+        fs.writeFileSync(stateFile, String(bucket));
       } catch {}
-      process.exit(0);
-    }
 
-    if (event === "PreToolUse") {
-      if (config.mode !== "block") process.exit(0);
-      let limit = config.blockTokens;
-      try {
-        limit = Math.max(limit, Number(fs.readFileSync(overrideFile, "utf8")) || 0);
-      } catch {}
-      if (ctx >= limit && !data.agent_id && !isHandoffWork(data.tool_name, data.tool_input || {}, config)) {
-        const k = Math.round(ctx / 1000);
-        const lk = Math.round(limit / 1000);
-        const stepK = Math.round(config.stepTokens / 1000);
-        console.log(JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: event,
-            permissionDecision: "deny",
-            permissionDecisionReason:
-              `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
-              `Only handoff work is allowed now: /handoff, files in ${config.handoffDir}/ or Claude project memory, safe git commands, and TaskStop. ` +
-              `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
-              `Only the user can extend it by typing "override length" (+${stepK}k).`,
-          },
-        }));
+      const k = Math.round(ctx / 1000);
+      const blockK = Math.round(config.blockTokens / 1000);
+      const stepK = Math.round(config.stepTokens / 1000);
+      const markK = Math.round(markAt(bucket, config) / 1000);
+      const warnOnly = config.mode === "warn";
+
+      let templateKey;
+      let defaultSysMsg;
+      if (ctx >= config.blockTokens && !warnOnly) {
+        templateKey = "block";
+        defaultSysMsg = `SESSION LENGTH: context is ~${k}k tokens. Work is blocked except the handoff. Type ${skillCmd}, or "override length" for ${stepK}k more.`;
+      } else if (ctx >= config.wrapTokens) {
+        templateKey = "wrap";
+        defaultSysMsg = warnOnly
+          ? `SESSION LENGTH: context is ~${k}k tokens. Start no new work; run ${skillCmd}.`
+          : `SESSION LENGTH: context is ~${k}k tokens. Start no new work. Type ${skillCmd} now; work blocks at ${blockK}k.`;
+      } else {
+        templateKey = "warn";
+        defaultSysMsg = warnOnly
+          ? `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then ${skillCmd}.`
+          : `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then ${skillCmd}. Work blocks at ${blockK}k.`;
       }
+
+      const customTemplate = config.messages[templateKey];
+      const msgVars = {
+        tokens: `${k}k`,
+        limit: `${templateKey === "block" ? blockK : markK}k`,
+        dir: config.handoffDir,
+        command: skillCmd,
+      };
+      const sysMsg = customTemplate ? formatMessage(customTemplate, msgVars) : defaultSysMsg;
+      const additionalContext = customTemplate
+        ? formatMessage(customTemplate, msgVars)
+        : `SESSION LENGTH: context is ~${k}k tokens (past ${markK}k). ` +
+          `Every turn re-reads all of it from cache, so each further call now costs ~${k}k input tokens. ` +
+          `Settle or record anything in flight, run the ${skillCmd} skill to save state to ${config.handoffDir}/, ` +
+          `and tell the user to start a fresh session. Do not silently keep going.`;
+
+      console.log(JSON.stringify({
+        systemMessage: sysMsg,
+        hookSpecificOutput: {
+          hookEventName: event,
+          additionalContext,
+        },
+      }));
+      process.exit(0);
+    } catch {
       process.exit(0);
     }
-
-    let bucket = 0;
-    while (ctx >= markAt(bucket + 1, config)) bucket++;
-    if (bucket < 1) process.exit(0);
-
-    let last = 0;
-    try {
-      last = parseInt(fs.readFileSync(stateFile, "utf8"), 10) || 0;
-    } catch {}
-    if (bucket <= last) process.exit(0);
-
-    try {
-      fs.mkdirSync(STATE_DIR, { recursive: true });
-      pruneOldState();
-      fs.writeFileSync(stateFile, String(bucket));
-    } catch {}
-
-    const k = Math.round(ctx / 1000);
-    const blockK = Math.round(config.blockTokens / 1000);
-    const stepK = Math.round(config.stepTokens / 1000);
-    const warnOnly = config.mode === "warn";
-
-    let sysMsg;
-    if (ctx >= config.blockTokens && !warnOnly) {
-      sysMsg = `SESSION LENGTH: context is ~${k}k tokens. Work is blocked except the handoff. Type /handoff, or "override length" for ${stepK}k more.`;
-    } else if (ctx >= config.wrapTokens) {
-      sysMsg = warnOnly
-        ? `SESSION LENGTH: context is ~${k}k tokens. Start no new work; run /handoff.`
-        : `SESSION LENGTH: context is ~${k}k tokens. Start no new work. Type /handoff now; work blocks at ${blockK}k.`;
-    } else {
-      sysMsg = warnOnly
-        ? `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then /handoff.`
-        : `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then /handoff. Work blocks at ${blockK}k.`;
-    }
-
-    console.log(JSON.stringify({
-      systemMessage: sysMsg,
-      hookSpecificOutput: {
-        hookEventName: event,
-        additionalContext:
-          `SESSION LENGTH: context is ~${k}k tokens (past ${Math.round(markAt(bucket, config) / 1000)}k). ` +
-          `Every turn re-reads all of it from cache, so each further call now costs ~${k}k input tokens. ` +
-          `Settle or record anything in flight, run the /handoff skill to save state to ${config.handoffDir}/, ` +
-          `and tell the user to start a fresh session. Do not silently keep going.`,
-      },
-    }));
-    process.exit(0);
   });
 }
 
