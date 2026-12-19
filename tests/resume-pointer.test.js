@@ -7,9 +7,22 @@ const { spawnSync } = require("node:child_process");
 
 const HOOK = path.join(__dirname, "..", "hooks", "resume-pointer.js");
 
-function runHook(cwd, event = "SessionStart") {
+function cleanEnv(extra = {}) {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) {
+    if (k.startsWith("HANDOFF_") || k.startsWith("CLAUDE_")) {
+      delete env[k];
+    }
+  }
+  return { ...env, ...extra };
+}
+
+function runHook(cwd, { event = "SessionStart", source, env = {} } = {}) {
+  const payload = { cwd, hook_event_name: event };
+  if (source !== undefined) payload.source = source;
   const r = spawnSync(process.execPath, [HOOK], {
-    input: JSON.stringify({ cwd, hook_event_name: event }),
+    input: JSON.stringify(payload),
+    env: cleanEnv(env),
     encoding: "utf8",
   });
   assert.equal(r.status, 0, r.stderr);
@@ -19,25 +32,25 @@ function runHook(cwd, event = "SessionStart") {
 test("silent when no handoff file exists or file is whitespace", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
   try {
-    assert.equal(runHook(dir, "SessionStart"), null);
+    assert.equal(runHook(dir, { event: "SessionStart" }), null);
     fs.mkdirSync(path.join(dir, ".handoff"), { recursive: true });
     fs.writeFileSync(path.join(dir, ".handoff", "CURRENT.md"), "   \n");
-    assert.equal(runHook(dir, "PostCompact"), null);
+    assert.equal(runHook(dir, { event: "SessionStart", source: "compact" }), null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("emits 1-line pointer for .handoff/CURRENT.md without body contents", () => {
+test("emits 1-line pointer for .handoff/CURRENT.md on SessionStart sources without body contents", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
   try {
     fs.mkdirSync(path.join(dir, ".handoff"), { recursive: true });
     fs.writeFileSync(path.join(dir, ".handoff", "CURRENT.md"), "SECRET_BODY_LINE");
-    for (const ev of ["SessionStart", "PostCompact"]) {
-      const out = runHook(dir, ev);
+    for (const source of ["startup", "resume", "clear", "compact"]) {
+      const out = runHook(dir, { event: "SessionStart", source });
       assert.match(out.systemMessage, /\.handoff\/CURRENT\.md/);
       assert.doesNotMatch(out.systemMessage, /SECRET_BODY_LINE/);
-      assert.equal(out.hookSpecificOutput.hookEventName, ev);
+      assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
       assert.doesNotMatch(out.hookSpecificOutput.additionalContext, /SECRET_BODY_LINE/);
     }
   } finally {
@@ -52,7 +65,7 @@ test("selects newest obsidian handoff note and includes head -25 hint", () => {
     fs.mkdirSync(logs, { recursive: true });
     fs.writeFileSync(path.join(logs, "handoff-2026-12-01.md"), "older");
     fs.writeFileSync(path.join(logs, "handoff-2026-12-19.md"), "LATEST_SECRET");
-    const out = runHook(dir, "SessionStart");
+    const out = runHook(dir, { event: "SessionStart" });
     assert.match(out.systemMessage, /handoff-2026-12-19\.md/);
     assert.match(out.systemMessage, /head -25/);
     assert.doesNotMatch(out.systemMessage, /LATEST_SECRET/);

@@ -11,6 +11,23 @@ test.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 let seq = 0;
 
+function cleanEnv(extra = {}) {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) {
+    if (k.startsWith("HANDOFF_") || k.startsWith("CLAUDE_")) {
+      delete env[k];
+    }
+  }
+  return {
+    ...env,
+    CLAUDE_CODE_ENTRYPOINT: "cli",
+    TMP: tmpRoot,
+    TEMP: tmpRoot,
+    TMPDIR: tmpRoot,
+    ...extra,
+  };
+}
+
 function makeSession(ctxTokens, { trailingBytes = 0, sessionId } = {}) {
   const proj = path.join(tmpRoot, `proj-${++seq}`);
   fs.mkdirSync(proj, { recursive: true });
@@ -44,21 +61,7 @@ function makeSession(ctxTokens, { trailingBytes = 0, sessionId } = {}) {
           cwd: proj,
           ...extra,
         }),
-        env: {
-          ...process.env,
-          CLAUDE_CODE_ENTRYPOINT: "cli",
-          HANDOFF_MODE: "",
-          HANDOFF_WARN_TOKENS: "",
-          HANDOFF_WRAP_TOKENS: "",
-          HANDOFF_BLOCK_TOKENS: "",
-          HANDOFF_STEP_TOKENS: "",
-          HANDOFF_EXTRA_SHELL: "",
-          HANDOFF_DIR: "",
-          TMP: tmpRoot,
-          TEMP: tmpRoot,
-          TMPDIR: tmpRoot,
-          ...env,
-        },
+        env: cleanEnv(env),
         encoding: "utf8",
       });
       assert.equal(r.status, 0, r.stderr);
@@ -197,10 +200,23 @@ test("headless sdk entrypoint blocks at 200k", () => {
 });
 
 test("fails open on malformed stdin and sanitizes session_id", () => {
-  const r = spawnSync(process.execPath, [HOOK], { input: "{bad", encoding: "utf8" });
+  const r = spawnSync(process.execPath, [HOOK], { input: "{bad", env: cleanEnv(), encoding: "utf8" });
   assert.equal(r.status, 0);
   assert.equal(r.stdout.trim(), "");
 
   const s = makeSession(160000, { sessionId: "../../escape/id" });
   assert.ok(denied(s.run("PreToolUse", bash("npm test"))));
+});
+
+test("CLAUDE_PROJECT_DIR keeps root handoff write allowed when cwd is a subfolder", () => {
+  const s = makeSession(160000);
+  const sub = path.join(s.proj, "packages", "sub");
+  fs.mkdirSync(sub, { recursive: true });
+  const target = path.join(s.proj, ".handoff", "CURRENT.md");
+  const out = s.run(
+    "PreToolUse",
+    { cwd: sub, tool_name: "Write", tool_input: { file_path: target } },
+    { CLAUDE_PROJECT_DIR: s.proj }
+  );
+  assert.equal(out, null);
 });

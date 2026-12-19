@@ -21,13 +21,14 @@ test("fresh install copies files and writes valid settings.json", () => {
     const r = runInstall(["--target", target]);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(fs.existsSync(path.join(target, "skills", "handoff", "SKILL.md")));
-    assert.ok(fs.existsSync(path.join(target, "hooks", "lib", "config.js")));
+    assert.ok(fs.existsSync(path.join(target, "hooks", "handoff-config.js")));
+    assert.equal(fs.existsSync(path.join(target, "hooks", "lib", "config.js")), false);
     assert.ok(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")));
     assert.ok(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")));
     const settings = JSON.parse(fs.readFileSync(path.join(target, "settings.json"), "utf8"));
     assert.equal(settings.hooks.PreToolUse.length, 1);
     assert.equal(settings.hooks.SessionStart.length, 1);
-    assert.equal(settings.hooks.PostCompact.length, 1);
+    assert.equal(settings.hooks.PostCompact, undefined);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
@@ -99,6 +100,7 @@ test("--uninstall removes only handoff files and hook entries", () => {
     assert.equal(runInstall(["--target", target, "--uninstall"]).status, 0);
 
     assert.equal(fs.existsSync(path.join(target, "skills", "handoff")), false);
+    assert.equal(fs.existsSync(path.join(target, "hooks", "handoff-config.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")), false);
     const settings = JSON.parse(fs.readFileSync(sp, "utf8"));

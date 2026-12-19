@@ -9,7 +9,7 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 const GUARD_NAME = "session-length-guard.js";
 const RESUME_NAME = "resume-pointer.js";
 const GUARD_EVENTS = ["UserPromptSubmit", "PostToolUse", "PreToolUse"];
-const RESUME_EVENTS = ["SessionStart", "PostCompact"];
+const RESUME_EVENTS = ["SessionStart"];
 
 function parseArgs(argv) {
   const opts = { project: false, dryRun: false, uninstall: false, noResume: false, target: null };
@@ -98,7 +98,7 @@ function main() {
     removePath(path.join(target, "skills", "handoff"), opts.dryRun);
     removePath(path.join(target, "hooks", GUARD_NAME), opts.dryRun);
     removePath(path.join(target, "hooks", RESUME_NAME), opts.dryRun);
-    removePath(path.join(target, "hooks", "lib", "config.js"), opts.dryRun);
+    removePath(path.join(target, "hooks", "handoff-config.js"), opts.dryRun);
 
     if (exists && settings.hooks && typeof settings.hooks === "object") {
       for (const ev of Object.keys(settings.hooks)) {
@@ -122,7 +122,7 @@ function main() {
 
   const copies = [
     [path.join(REPO_ROOT, "skills", "handoff", "SKILL.md"), path.join(target, "skills", "handoff", "SKILL.md")],
-    [path.join(REPO_ROOT, "hooks", "lib", "config.js"), path.join(target, "hooks", "lib", "config.js")],
+    [path.join(REPO_ROOT, "hooks", "handoff-config.js"), path.join(target, "hooks", "handoff-config.js")],
     [path.join(REPO_ROOT, "hooks", GUARD_NAME), path.join(target, "hooks", GUARD_NAME)],
   ];
   if (!opts.noResume) {

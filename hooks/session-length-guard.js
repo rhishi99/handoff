@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { loadConfig, isAllowedHandoffPath } = require("./lib/config");
+const { loadConfig, isAllowedHandoffPath } = require("./handoff-config");
 
 const CHUNK_BYTES = 400000;
 const MAX_SCAN_BYTES = 16 * 1024 * 1024;

@@ -1,6 +1,6 @@
 "use strict";
 
-const { loadConfig, resolveCurrentPointer } = require("./lib/config");
+const { loadConfig, resolveCurrentPointer } = require("./handoff-config");
 
 let raw = "";
 process.stdin.on("data", (d) => (raw += d));

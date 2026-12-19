@@ -51,22 +51,23 @@ function isHeadless(env) {
 }
 
 function loadConfig({ cwd = process.cwd(), env = process.env } = {}) {
-  const projectRoot = path.resolve(cwd || process.cwd());
+  const envRoot = typeof env.CLAUDE_PROJECT_DIR === "string" ? env.CLAUDE_PROJECT_DIR.trim() : "";
+  const projectRoot = path.resolve(envRoot || cwd || process.cwd());
   const fileCfg = readProjectConfig(projectRoot);
   const hasObsidian = fs.existsSync(path.join(projectRoot, "obsidian-memory"));
 
   const detectedLayout = hasObsidian ? "obsidian" : "default";
-  const detectedDir = hasObsidian ? "obsidian-memory" : ".handoff";
 
   const rawLayout = env.HANDOFF_LAYOUT !== undefined ? env.HANDOFF_LAYOUT : fileCfg.layout;
   const layout = parseLayout(rawLayout, detectedLayout);
+  const defaultDir = layout === "obsidian" ? "obsidian-memory" : ".handoff";
 
   const rawDir =
     env.HANDOFF_DIR !== undefined && env.HANDOFF_DIR !== ""
       ? env.HANDOFF_DIR
       : typeof fileCfg.handoffDir === "string" && fileCfg.handoffDir.trim()
         ? fileCfg.handoffDir.trim()
-        : detectedDir;
+        : defaultDir;
   const handoffDir = rawDir;
   const handoffAbsDir = path.resolve(projectRoot, handoffDir);
 

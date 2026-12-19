@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { loadConfig, resolveCurrentPointer, isAllowedHandoffPath } = require("../hooks/lib/config");
+const { loadConfig, resolveCurrentPointer, isAllowedHandoffPath } = require("../hooks/handoff-config");
 
 function makeTmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "handoff-cfg-"));
@@ -173,6 +173,62 @@ test("resolveCurrentPointer handles default and obsidian layouts", () => {
     } finally {
       fs.rmSync(obsDir, { recursive: true, force: true });
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadConfig resolves projectRoot from CLAUDE_PROJECT_DIR, then cwd, then process.cwd()", () => {
+  const root = makeTmp();
+  const sub = path.join(root, "packages", "sub");
+  fs.mkdirSync(sub, { recursive: true });
+  try {
+    const fromEnv = loadConfig({ cwd: sub, env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(fromEnv.projectRoot, path.resolve(root));
+    assert.equal(isAllowedHandoffPath(path.join(root, ".handoff", "CURRENT.md"), fromEnv), true);
+
+    const blankEnv = loadConfig({ cwd: sub, env: { CLAUDE_PROJECT_DIR: "   " } });
+    assert.equal(blankEnv.projectRoot, path.resolve(sub));
+
+    const fallback = loadConfig({ env: {} });
+    assert.equal(fallback.projectRoot, path.resolve(process.cwd()));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("layout=default resolves handoffDir to .handoff even when obsidian-memory exists", () => {
+  const dir = makeTmp();
+  try {
+    fs.mkdirSync(path.join(dir, "obsidian-memory"), { recursive: true });
+    const fromEnv = loadConfig({ cwd: dir, env: { HANDOFF_LAYOUT: "default" } });
+    assert.equal(fromEnv.layout, "default");
+    assert.equal(fromEnv.handoffDir, ".handoff");
+    assert.equal(fromEnv.handoffAbsDir, path.resolve(dir, ".handoff"));
+
+    fs.mkdirSync(path.join(dir, ".handoff"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".handoff", "config.json"), JSON.stringify({ layout: "default" }));
+    const fromFile = loadConfig({ cwd: dir, env: {} });
+    assert.equal(fromFile.layout, "default");
+    assert.equal(fromFile.handoffDir, ".handoff");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("layout=obsidian resolves handoffDir to obsidian-memory even when it does not exist", () => {
+  const dir = makeTmp();
+  try {
+    const fromEnv = loadConfig({ cwd: dir, env: { HANDOFF_LAYOUT: "obsidian" } });
+    assert.equal(fromEnv.layout, "obsidian");
+    assert.equal(fromEnv.handoffDir, "obsidian-memory");
+    assert.equal(fromEnv.handoffAbsDir, path.resolve(dir, "obsidian-memory"));
+
+    fs.mkdirSync(path.join(dir, ".handoff"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".handoff", "config.json"), JSON.stringify({ layout: "obsidian" }));
+    const fromFile = loadConfig({ cwd: dir, env: {} });
+    assert.equal(fromFile.layout, "obsidian");
+    assert.equal(fromFile.handoffDir, "obsidian-memory");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -43,17 +43,6 @@
           }
         ]
       }
-    ],
-    "PostCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"~/.claude/hooks/resume-pointer.js\"",
-            "timeout": 10
-          }
-        ]
-      }
     ]
   }
 }
