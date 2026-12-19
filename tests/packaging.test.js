@@ -225,3 +225,68 @@ test("docs/CONFIGURATION.md documents all keys, doc URLs, userConfig rationale, 
     assert.doesNotThrow(() => JSON.parse(raw), `invalid JSON example in CONFIGURATION.md:\n${raw}`);
   }
 });
+
+test("README.md links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md and every relative link and scripts/ path exists", () => {
+  const readmePath = path.join(ROOT, "README.md");
+  const content = fs.readFileSync(readmePath, "utf8");
+
+  assert.match(content, /\]\(docs\/CONFIGURATION\.md\)/, "README.md must link docs/CONFIGURATION.md");
+  assert.match(content, /\]\(docs\/AGENT-SUPPORT\.md\)/, "README.md must link docs/AGENT-SUPPORT.md");
+  assert.match(content, /scripts\/doctor\.js/, "README.md must cover scripts/doctor.js");
+  assert.match(content, /--uninstall/, "README.md must cover --uninstall");
+  assert.match(content, /##\s+Troubleshooting\b/i, "README.md must have a Troubleshooting section");
+
+  const linkRe = /\[[^\]]*\]\(([^)]+)\)/g;
+  let linkCount = 0;
+  let match;
+  while ((match = linkRe.exec(content)) !== null) {
+    const rawTarget = match[1].trim();
+    if (
+      !rawTarget ||
+      rawTarget.startsWith("http://") ||
+      rawTarget.startsWith("https://") ||
+      rawTarget.startsWith("mailto:") ||
+      rawTarget.startsWith("#")
+    ) {
+      continue;
+    }
+    const relTarget = rawTarget.split("#")[0].split("?")[0].trim();
+    assert.doesNotMatch(
+      relTarget,
+      /^[a-zA-Z][a-zA-Z0-9+.-]*:/,
+      `README.md link uses unsupported scheme: ${rawTarget}`
+    );
+    assert.ok(
+      !path.isAbsolute(relTarget) && !relTarget.startsWith("/") && !relTarget.startsWith("\\"),
+      `README.md link must be repository-relative: ${rawTarget}`
+    );
+    const resolved = path.resolve(ROOT, relTarget);
+    const fromRoot = path.relative(ROOT, resolved);
+    assert.ok(
+      !fromRoot.startsWith("..") && !path.isAbsolute(fromRoot),
+      `README.md link escapes repository root: ${rawTarget}`
+    );
+    assert.ok(fs.existsSync(resolved), `README.md relative link does not exist: ${rawTarget}`);
+    linkCount += 1;
+  }
+  assert.ok(linkCount >= 2, "expected README.md to contain at least 2 relative links");
+
+  const scriptRe = /\bscripts\/([^\s)`"'<>]+)/g;
+  let scriptCount = 0;
+  while ((match = scriptRe.exec(content)) !== null) {
+    const rawSubpath = match[1].replace(/[.,;:]+$/, "");
+    const scriptRel = `scripts/${rawSubpath}`;
+    const scriptAbs = path.resolve(ROOT, scriptRel);
+    const fromRoot = path.relative(ROOT, scriptAbs);
+    assert.ok(
+      !fromRoot.startsWith("..") && !path.isAbsolute(fromRoot),
+      `README.md scripts/ path escapes repository root: ${scriptRel}`
+    );
+    assert.ok(
+      fs.existsSync(scriptAbs) && fs.statSync(scriptAbs).isFile(),
+      `README.md references missing script: ${scriptRel}`
+    );
+    scriptCount += 1;
+  }
+  assert.ok(scriptCount >= 3, "expected README.md to reference at least 3 scripts/ paths");
+});
