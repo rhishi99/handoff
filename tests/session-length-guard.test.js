@@ -514,3 +514,109 @@ test("invalid config values never crash session-length-guard", () => {
   });
   assert.ok(denied(out));
 });
+
+test("block gate allows running exact check-note.js on handoff files and denies other node scripts or extra operators", () => {
+  const s = makeSession(160000);
+  const repoChecker = path.resolve(__dirname, "..", "skills", "handoff", "scripts", "check-note.js");
+
+  // Allowed invocations
+  assert.equal(
+    s.run("PreToolUse", bash("node skills/handoff/scripts/check-note.js .handoff/CURRENT.md")),
+    null
+  );
+  assert.equal(
+    s.run(
+      "PreToolUse",
+      bash("node skills/handoff/scripts/check-note.js .handoff/CURRENT.md .handoff/logs/2026-12-19.md")
+    ),
+    null
+  );
+  assert.equal(
+    s.run("PreToolUse", bash(`node "${repoChecker}" ".handoff/CURRENT.md"`)),
+    null
+  );
+  assert.equal(
+    s.run("PreToolUse", bash(`node "${path.join(s.proj, "skills", "handoff", "scripts", "check-note.js")}" "${path.join(s.proj, ".handoff", "CURRENT.md")}"`)),
+    null
+  );
+
+  // Denied: other node scripts, flags, non-handoff targets, and extra shell operators
+  const deniedCommands = [
+    "node other.js .handoff/CURRENT.md",
+    "node scripts/hygiene.js",
+    "node skills/handoff/scripts/write-log.js",
+    "node skills/handoff/scripts/other.js .handoff/CURRENT.md",
+    `node "${path.join(s.proj, "tmp", "check-note.js")}" .handoff/CURRENT.md`,
+    'node -e "console.log(1)"',
+    "node --experimental-loader=./x.js skills/handoff/scripts/check-note.js .handoff/CURRENT.md",
+    "node skills/handoff/scripts/check-note.js src/app.js",
+    "node skills/handoff/scripts/check-note.js",
+    "node skills/handoff/scripts/check-note.js --help",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md; ls",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md;",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md && echo ok",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md || true",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md | head",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md > .handoff/out.txt",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md &",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md $(id)",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md `id`",
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md\nls",
+  ];
+  for (const cmd of deniedCommands) {
+    assert.ok(denied(s.run("PreToolUse", bash(cmd))), `expected deny for: ${cmd}`);
+  }
+});
+
+test("block gate allows Read on configured existing templatePath but denies Write/Edit and escaping project templatePath", () => {
+  const s = makeSession(160000);
+  const outsideDir = path.join(tmpRoot, `tpl-outside-${seq}`);
+  fs.mkdirSync(outsideDir, { recursive: true });
+  const projTpl = path.join(s.proj, "templates", "log.md");
+  fs.mkdirSync(path.dirname(projTpl), { recursive: true });
+  fs.writeFileSync(projTpl, "## <HH:MM>\n\n### Custom\n", "utf8");
+  const outsideTpl = path.join(outsideDir, "user-log.md");
+  fs.writeFileSync(outsideTpl, "## <HH:MM>\n\n### User Custom\n", "utf8");
+
+  // Project-configured template inside projectRoot: Read allowed, Write/Edit denied
+  fs.mkdirSync(path.join(s.proj, ".handoff"), { recursive: true });
+  fs.writeFileSync(
+    path.join(s.proj, ".handoff", "config.json"),
+    JSON.stringify({ templatePath: "templates/log.md" }),
+    "utf8"
+  );
+  assert.equal(s.run("PreToolUse", { tool_name: "Read", tool_input: { file_path: projTpl } }), null);
+  assert.equal(
+    s.run("PreToolUse", { tool_name: "Read", tool_input: { file_path: "templates/log.md" } }),
+    null
+  );
+  assert.ok(denied(s.run("PreToolUse", { tool_name: "Write", tool_input: { file_path: projTpl } })));
+  assert.ok(denied(s.run("PreToolUse", { tool_name: "Edit", tool_input: { file_path: projTpl } })));
+
+  // Project config pointing outside projectRoot stays denied for Read
+  fs.writeFileSync(
+    path.join(s.proj, ".handoff", "config.json"),
+    JSON.stringify({ templatePath: outsideTpl }),
+    "utf8"
+  );
+  assert.ok(denied(s.run("PreToolUse", { tool_name: "Read", tool_input: { file_path: outsideTpl } })));
+
+  // User/env templatePath outside projectRoot allows Read only, not Write
+  assert.equal(
+    s.run(
+      "PreToolUse",
+      { tool_name: "Read", tool_input: { file_path: outsideTpl } },
+      { HANDOFF_TEMPLATE_PATH: outsideTpl }
+    ),
+    null
+  );
+  assert.ok(
+    denied(
+      s.run(
+        "PreToolUse",
+        { tool_name: "Write", tool_input: { file_path: outsideTpl } },
+        { HANDOFF_TEMPLATE_PATH: outsideTpl }
+      )
+    )
+  );
+});

@@ -10,6 +10,29 @@ const DEFAULT_BLOCK = 150000;
 const DEFAULT_HEADLESS_BLOCK = 200000;
 const DEFAULT_STEP = 30000;
 
+const DEFAULT_LOG_TEMPLATE = [
+  "## <HH:MM>",
+  "",
+  "### State",
+  "- ",
+  "",
+  "### Done this session",
+  "- ",
+  "",
+  "### Open",
+  "- ",
+  "",
+  "### Killed / abandoned",
+  "- none",
+  "",
+  "### Decisions",
+  "- ",
+  "",
+  "### Next",
+  "- ",
+  "",
+].join("\n");
+
 const CONFIG_KEYS = Object.freeze([
   Object.freeze({
     key: "enabled",
@@ -140,6 +163,14 @@ const CONFIG_KEYS = Object.freeze([
     type: "string",
     default: "",
     projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "templatePath",
+    env: "HANDOFF_TEMPLATE_PATH",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH",
+    type: "string",
+    default: "",
+    projectAllowed: "insideProject",
   }),
 ]);
 
@@ -333,6 +364,28 @@ function loadConfig({ cwd = process.cwd(), env = process.env } = {}) {
       block: resolveKey("messages.block", ctx),
       resume: resolveKey("messages.resume", ctx),
     },
+    templatePath: resolveKey("templatePath", ctx),
+  };
+}
+
+function loadLogTemplate(config) {
+  const raw = config && typeof config.templatePath === "string" ? config.templatePath.trim() : "";
+  if (raw) {
+    const resolved = path.resolve(config.projectRoot, raw);
+    try {
+      if (fs.statSync(resolved).isFile()) {
+        return {
+          content: fs.readFileSync(resolved, "utf8"),
+          path: resolved,
+          source: "custom",
+        };
+      }
+    } catch {}
+  }
+  return {
+    content: DEFAULT_LOG_TEMPLATE,
+    path: null,
+    source: "default",
   };
 }
 
@@ -415,8 +468,10 @@ function resolveCurrentPointer(config) {
 
 module.exports = {
   CONFIG_KEYS,
+  DEFAULT_LOG_TEMPLATE,
   formatMessage,
   loadConfig,
+  loadLogTemplate,
   resolveCurrentPointer,
   isAllowedHandoffPath,
 };
