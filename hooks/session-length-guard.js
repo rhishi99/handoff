@@ -55,13 +55,20 @@ function markAt(n, config) {
     : marks[marks.length - 1] + (n - marks.length) * config.stepTokens;
 }
 
-function usageTokensFromLine(lineBuf) {
+const COMPACT_BOUNDARY = Symbol("COMPACT_BOUNDARY");
+
+function inspectTranscriptLine(lineBuf) {
   if (!lineBuf || lineBuf.length === 0) return null;
-  if (lineBuf.indexOf('"usage"') === -1) return null;
+  const hasBoundary = lineBuf.indexOf('"compact_boundary"') !== -1;
+  const hasUsage = lineBuf.indexOf('"usage"') !== -1;
+  if (!hasBoundary && !hasUsage) return null;
   try {
     const d = JSON.parse(lineBuf.toString("utf8"));
+    if (d && d.type === "system" && d.subtype === "compact_boundary") {
+      return COMPACT_BOUNDARY;
+    }
     const u = d && d.message && d.message.usage;
-    if (d.type !== "assistant" || !u) return null;
+    if (!d || d.type !== "assistant" || !u) return null;
     return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   } catch {
     return null;
@@ -92,16 +99,18 @@ function lastContextTokens(file) {
         const nl = buf.lastIndexOf(0x0a, end - 1);
         if (nl === -1) {
           if (pos === 0) {
-            const tokens = usageTokensFromLine(buf.subarray(0, end));
-            if (tokens !== null) return tokens;
+            const res = inspectTranscriptLine(buf.subarray(0, end));
+            if (res === COMPACT_BOUNDARY) return 0;
+            if (res !== null) return res;
           } else {
             carry = buf.subarray(0, end);
           }
           break;
         }
         const line = buf.subarray(nl + 1, end);
-        const tokens = usageTokensFromLine(line);
-        if (tokens !== null) return tokens;
+        const res = inspectTranscriptLine(line);
+        if (res === COMPACT_BOUNDARY) return 0;
+        if (res !== null) return res;
         end = nl;
         if (end === 0 && pos > 0) carry = Buffer.alloc(0);
       }
@@ -401,123 +410,138 @@ function isHandoffWork(tool, inp, config) {
 
 function main() {
   let raw = "";
+  process.stdin.on("error", () => process.exit(0));
   process.stdin.on("data", (d) => (raw += d));
   process.stdin.on("end", () => {
-    let data;
     try {
-      data = JSON.parse(raw);
-    } catch {
-      process.exit(0);
-    }
-    if (!data || typeof data !== "object") process.exit(0);
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        process.exit(0);
+      }
+      if (!data || typeof data !== "object") process.exit(0);
 
-    const transcript = data.transcript_path;
-    const sid = safeSessionId(data.session_id);
-    const event = data.hook_event_name || "UserPromptSubmit";
-    if (!transcript || !data.session_id || !fs.existsSync(transcript)) process.exit(0);
+      const transcript = data.transcript_path;
+      const sid = safeSessionId(data.session_id);
+      const event = data.hook_event_name || "UserPromptSubmit";
+      if (!transcript || !data.session_id || !fs.existsSync(transcript)) process.exit(0);
 
-    const config = loadConfig({ cwd: data.cwd, env: process.env });
+      const config = loadConfig({ cwd: data.cwd, env: process.env });
+      const skillCmd = process.env.CLAUDE_PLUGIN_ROOT ? "/handoff:handoff" : "/handoff";
 
-    let ctx = 0;
-    try {
-      ctx = lastContextTokens(transcript);
-    } catch {
-      process.exit(0);
-    }
+      let ctx = 0;
+      try {
+        ctx = lastContextTokens(transcript);
+      } catch {
+        process.exit(0);
+      }
 
-    const overrideFile = path.join(STATE_DIR, `${sid}.override`);
-    const stateFile = path.join(STATE_DIR, `${sid}.txt`);
+      const overrideFile = path.join(STATE_DIR, `${sid}.override`);
+      const stateFile = path.join(STATE_DIR, `${sid}.txt`);
 
-    if (event === "UserPromptSubmit" && /^\s*override length\b/i.test(data.prompt || "")) {
+      if (event === "UserPromptSubmit" && /^\s*override length\b/i.test(data.prompt || "")) {
+        try {
+          fs.mkdirSync(STATE_DIR, { recursive: true });
+          pruneOldState();
+          const nextLimit = Math.max(ctx, config.blockTokens) + config.stepTokens;
+          fs.writeFileSync(overrideFile, String(nextLimit));
+          const nk = Math.round(nextLimit / 1000);
+          console.log(JSON.stringify({
+            systemMessage: `Session length limit extended to ${nk}k tokens for this session.`,
+            hookSpecificOutput: {
+              hookEventName: event,
+              additionalContext: `User extended the session length block limit to ${nk}k tokens.`,
+            },
+          }));
+        } catch {}
+        process.exit(0);
+      }
+
+      if (event === "PreToolUse") {
+        if (config.mode !== "block") process.exit(0);
+        let limit = config.blockTokens;
+        try {
+          limit = Math.max(limit, Number(fs.readFileSync(overrideFile, "utf8")) || 0);
+        } catch {}
+        if (ctx >= limit && !data.agent_id && !isHandoffWork(data.tool_name, data.tool_input || {}, config)) {
+          const k = Math.round(ctx / 1000);
+          const lk = Math.round(limit / 1000);
+          const stepK = Math.round(config.stepTokens / 1000);
+          console.log(JSON.stringify({
+            hookSpecificOutput: {
+              hookEventName: event,
+              permissionDecision: "deny",
+              permissionDecisionReason:
+                `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
+                `Only handoff work is allowed now: ${skillCmd}, files in ${config.handoffAbsDir} or Claude project memory, safe git commands, and TaskStop. ` +
+                `Use git commit -m with a plain string. ` +
+                `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
+                `Only the user can extend it by typing "override length" (+${stepK}k).`,
+            },
+          }));
+        }
+        process.exit(0);
+      }
+
+      let bucket = 0;
+      while (ctx >= markAt(bucket + 1, config)) bucket++;
+
+      let last = 0;
+      try {
+        last = parseInt(fs.readFileSync(stateFile, "utf8"), 10) || 0;
+      } catch {}
+
+      if (bucket < last) {
+        try {
+          fs.mkdirSync(STATE_DIR, { recursive: true });
+          pruneOldState();
+          fs.writeFileSync(stateFile, String(bucket));
+        } catch {}
+        process.exit(0);
+      }
+
+      if (bucket < 1 || bucket <= last) process.exit(0);
+
       try {
         fs.mkdirSync(STATE_DIR, { recursive: true });
         pruneOldState();
-        const nextLimit = Math.max(ctx, config.blockTokens) + config.stepTokens;
-        fs.writeFileSync(overrideFile, String(nextLimit));
-        const nk = Math.round(nextLimit / 1000);
-        console.log(JSON.stringify({
-          systemMessage: `Session length limit extended to ${nk}k tokens for this session.`,
-          hookSpecificOutput: {
-            hookEventName: event,
-            additionalContext: `User extended the session length block limit to ${nk}k tokens.`,
-          },
-        }));
+        fs.writeFileSync(stateFile, String(bucket));
       } catch {}
-      process.exit(0);
-    }
 
-    if (event === "PreToolUse") {
-      if (config.mode !== "block") process.exit(0);
-      let limit = config.blockTokens;
-      try {
-        limit = Math.max(limit, Number(fs.readFileSync(overrideFile, "utf8")) || 0);
-      } catch {}
-      if (ctx >= limit && !data.agent_id && !isHandoffWork(data.tool_name, data.tool_input || {}, config)) {
-        const k = Math.round(ctx / 1000);
-        const lk = Math.round(limit / 1000);
-        const stepK = Math.round(config.stepTokens / 1000);
-        console.log(JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: event,
-            permissionDecision: "deny",
-            permissionDecisionReason:
-              `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
-              `Only handoff work is allowed now: /handoff, files in ${config.handoffAbsDir} or Claude project memory, safe git commands, and TaskStop. ` +
-              `Use git commit -m with a plain string. ` +
-              `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
-              `Only the user can extend it by typing "override length" (+${stepK}k).`,
-          },
-        }));
+      const k = Math.round(ctx / 1000);
+      const blockK = Math.round(config.blockTokens / 1000);
+      const stepK = Math.round(config.stepTokens / 1000);
+      const warnOnly = config.mode === "warn";
+
+      let sysMsg;
+      if (ctx >= config.blockTokens && !warnOnly) {
+        sysMsg = `SESSION LENGTH: context is ~${k}k tokens. Work is blocked except the handoff. Type ${skillCmd}, or "override length" for ${stepK}k more.`;
+      } else if (ctx >= config.wrapTokens) {
+        sysMsg = warnOnly
+          ? `SESSION LENGTH: context is ~${k}k tokens. Start no new work; run ${skillCmd}.`
+          : `SESSION LENGTH: context is ~${k}k tokens. Start no new work. Type ${skillCmd} now; work blocks at ${blockK}k.`;
+      } else {
+        sysMsg = warnOnly
+          ? `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then ${skillCmd}.`
+          : `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then ${skillCmd}. Work blocks at ${blockK}k.`;
       }
+
+      console.log(JSON.stringify({
+        systemMessage: sysMsg,
+        hookSpecificOutput: {
+          hookEventName: event,
+          additionalContext:
+            `SESSION LENGTH: context is ~${k}k tokens (past ${Math.round(markAt(bucket, config) / 1000)}k). ` +
+            `Every turn re-reads all of it from cache, so each further call now costs ~${k}k input tokens. ` +
+            `Settle or record anything in flight, run the ${skillCmd} skill to save state to ${config.handoffDir}/, ` +
+            `and tell the user to start a fresh session. Do not silently keep going.`,
+        },
+      }));
+      process.exit(0);
+    } catch {
       process.exit(0);
     }
-
-    let bucket = 0;
-    while (ctx >= markAt(bucket + 1, config)) bucket++;
-    if (bucket < 1) process.exit(0);
-
-    let last = 0;
-    try {
-      last = parseInt(fs.readFileSync(stateFile, "utf8"), 10) || 0;
-    } catch {}
-    if (bucket <= last) process.exit(0);
-
-    try {
-      fs.mkdirSync(STATE_DIR, { recursive: true });
-      pruneOldState();
-      fs.writeFileSync(stateFile, String(bucket));
-    } catch {}
-
-    const k = Math.round(ctx / 1000);
-    const blockK = Math.round(config.blockTokens / 1000);
-    const stepK = Math.round(config.stepTokens / 1000);
-    const warnOnly = config.mode === "warn";
-
-    let sysMsg;
-    if (ctx >= config.blockTokens && !warnOnly) {
-      sysMsg = `SESSION LENGTH: context is ~${k}k tokens. Work is blocked except the handoff. Type /handoff, or "override length" for ${stepK}k more.`;
-    } else if (ctx >= config.wrapTokens) {
-      sysMsg = warnOnly
-        ? `SESSION LENGTH: context is ~${k}k tokens. Start no new work; run /handoff.`
-        : `SESSION LENGTH: context is ~${k}k tokens. Start no new work. Type /handoff now; work blocks at ${blockK}k.`;
-    } else {
-      sysMsg = warnOnly
-        ? `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then /handoff.`
-        : `SESSION LENGTH: context is ~${k}k tokens. Finish the current step, then /handoff. Work blocks at ${blockK}k.`;
-    }
-
-    console.log(JSON.stringify({
-      systemMessage: sysMsg,
-      hookSpecificOutput: {
-        hookEventName: event,
-        additionalContext:
-          `SESSION LENGTH: context is ~${k}k tokens (past ${Math.round(markAt(bucket, config) / 1000)}k). ` +
-          `Every turn re-reads all of it from cache, so each further call now costs ~${k}k input tokens. ` +
-          `Settle or record anything in flight, run the /handoff skill to save state to ${config.handoffDir}/, ` +
-          `and tell the user to start a fresh session. Do not silently keep going.`,
-      },
-    }));
-    process.exit(0);
   });
 }
 

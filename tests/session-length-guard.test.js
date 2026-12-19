@@ -52,6 +52,8 @@ function makeSession(ctxTokens, { trailingBytes = 0, sessionId } = {}) {
 
   return {
     proj,
+    transcript,
+    sid,
     run(event, extra = {}, env = {}) {
       const r = spawnSync(process.execPath, [HOOK], {
         input: JSON.stringify({
@@ -311,4 +313,99 @@ test("allows mkdir -p .handoff/logs and blocks redirects adjacent to fd duplicat
   ]) {
     assert.ok(denied(s.run("PreToolUse", bash(cmd))), `expected deny: ${cmd}`);
   }
+});
+
+test("compact_boundary resets lastContextTokens to 0 and avoids PreToolUse block", () => {
+  const { lastContextTokens } = require(HOOK);
+  const s = makeSession(160000);
+  assert.equal(lastContextTokens(s.transcript), 160000);
+
+  fs.appendFileSync(
+    s.transcript,
+    JSON.stringify({ type: "system", subtype: "compact_boundary" }) + "\n"
+  );
+  assert.equal(lastContextTokens(s.transcript), 0);
+  assert.equal(s.run("PreToolUse", bash("npm test")), null);
+
+  fs.appendFileSync(
+    s.transcript,
+    JSON.stringify({
+      type: "assistant",
+      message: {
+        usage: {
+          input_tokens: 12000,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+        },
+      },
+    }) + "\n"
+  );
+  assert.equal(lastContextTokens(s.transcript), 12000);
+});
+
+test("compaction lowers stored warning bucket so warnings fire again", () => {
+  const s = makeSession(101000);
+  const first = s.run("PostToolUse");
+  assert.match(first.systemMessage, /101k/);
+
+  fs.appendFileSync(
+    s.transcript,
+    JSON.stringify({ type: "system", subtype: "compact_boundary" }) + "\n"
+  );
+  assert.equal(s.run("PostToolUse"), null);
+  const stateFile = path.join(tmpRoot, "claude-handoff-state", `${s.sid}.txt`);
+  assert.equal(fs.readFileSync(stateFile, "utf8"), "0");
+
+  fs.appendFileSync(
+    s.transcript,
+    JSON.stringify({
+      type: "assistant",
+      message: {
+        usage: {
+          input_tokens: 101000,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+        },
+      },
+    }) + "\n"
+  );
+  const second = s.run("PostToolUse");
+  assert.match(second.systemMessage, /101k/);
+});
+
+test("messages use /handoff:handoff when CLAUDE_PLUGIN_ROOT is set, otherwise /handoff", () => {
+  const s1 = makeSession(160000);
+  const postUnset = s1.run("PostToolUse");
+  const preUnset = s1.run("PreToolUse", bash("npm test"));
+  assert.match(postUnset.systemMessage, /\/handoff/);
+  assert.doesNotMatch(postUnset.systemMessage, /\/handoff:handoff/);
+  assert.match(postUnset.hookSpecificOutput.additionalContext, /\/handoff/);
+  assert.doesNotMatch(postUnset.hookSpecificOutput.additionalContext, /\/handoff:handoff/);
+  assert.match(preUnset.hookSpecificOutput.permissionDecisionReason, /\/handoff/);
+  assert.doesNotMatch(preUnset.hookSpecificOutput.permissionDecisionReason, /\/handoff:handoff/);
+
+  const s2 = makeSession(160000);
+  const pluginEnv = { CLAUDE_PLUGIN_ROOT: "/tmp/plugin" };
+  const postSet = s2.run("PostToolUse", {}, pluginEnv);
+  const preSet = s2.run("PreToolUse", bash("npm test"), pluginEnv);
+  assert.match(postSet.systemMessage, /\/handoff:handoff/);
+  assert.match(postSet.hookSpecificOutput.additionalContext, /\/handoff:handoff/);
+  assert.match(preSet.hookSpecificOutput.permissionDecisionReason, /\/handoff:handoff/);
+});
+
+test("fails open with exit 0 and empty stdout on unexpected error such as non-string cwd", () => {
+  const s = makeSession(160000);
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      transcript_path: s.transcript,
+      session_id: s.sid,
+      hook_event_name: "PreToolUse",
+      cwd: 123,
+      ...bash("npm test"),
+    }),
+    env: cleanEnv(),
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.trim(), "");
 });
