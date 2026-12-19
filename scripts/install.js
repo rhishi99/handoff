@@ -216,4 +216,14 @@ function main() {
   console.log(`Installed handoff into ${target}`);
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = {
+  GUARD_NAME,
+  RESUME_NAME,
+  GUARD_EVENTS,
+  RESUME_EVENTS,
+  handlerMatchesScript,
+};

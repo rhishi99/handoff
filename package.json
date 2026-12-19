@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "hygiene": "node scripts/hygiene.js"
+    "hygiene": "node scripts/hygiene.js",
+    "doctor": "node scripts/doctor.js"
   }
 }
