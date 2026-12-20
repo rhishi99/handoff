@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+## [Unreleased]
+
+### Added
+
+- `/handoff` skill (`/handoff:handoff` for plugin installs) with default `.handoff/` layout (`CURRENT.md` up to 25 lines plus dated logs) and auto-detected `obsidian-memory/` vault layout.
+- Skill helper scripts: `skills/handoff/scripts/check-note.js` for validating handoff notes and `skills/handoff/scripts/write-log.js` for writing dated log entries with optional custom `templatePath`.
+- `session-length-guard` Claude Code hook (`UserPromptSubmit`, `PostToolUse`, `PreToolUse`) with configurable `warn`, `wrap`, and `block` token thresholds, `override length` session extension, `warn`-only mode, subagent exemption, and fail-open error handling.
+- `resume-pointer` `SessionStart` hook emitting a one-line pointer to the latest handoff note across new and compacted sessions.
+- 5-tier configuration system (`env` > plugin `userConfig` > project `.handoff/config.json` > user config > built-in defaults) with strict per-key validation, trust-boundary restrictions on project configs, and `schema/config.schema.json`.
+- Cross-platform installer (`scripts/install.js`) supporting global, `--project`, `--target`, `--no-resume`, `--dry-run`, `--uninstall`, and `--agent <name>` skill-only installs (`codex`, `gemini`, `antigravity`, `cursor`, `opencode`, `copilot`).
+- Claude Code plugin and marketplace manifests (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`) and manual `examples/settings.snippet.json`.
+- Diagnostics command (`scripts/doctor.js` with `--json` and `--project`) and tracked-file hygiene scanner (`scripts/hygiene.js`).
+- Zero-dependency `node --test` suite and GitHub Actions CI across Linux, Windows, and macOS (Node 18 and 22).

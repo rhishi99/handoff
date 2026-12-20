@@ -1,0 +1,15 @@
+{
+  "name": "handoff",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Session handoff skill and token-aware session guard for Claude Code",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test",
+    "hygiene": "node scripts/hygiene.js",
+    "doctor": "node scripts/doctor.js"
+  }
+}

@@ -1,0 +1,292 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.resolve(__dirname, "..");
+const { CONFIG_KEYS } = require("../hooks/handoff-config");
+
+function readJson(relPath) {
+  const fullPath = path.join(ROOT, relPath);
+  const raw = fs.readFileSync(fullPath, "utf8");
+  return JSON.parse(raw);
+}
+
+test("package, plugin, marketplace, hooks, and snippet JSON files are valid", () => {
+  const files = [
+    "package.json",
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/marketplace.json",
+    "hooks/hooks.json",
+    "examples/settings.snippet.json",
+  ];
+  for (const rel of files) {
+    const data = readJson(rel);
+    assert.equal(typeof data, "object", `${rel} should parse to an object`);
+    assert.notEqual(data, null, `${rel} should not be null`);
+  }
+});
+
+test("plugin.json matches package.json version and sets repository", () => {
+  const pkg = readJson("package.json");
+  const plugin = readJson(".claude-plugin/plugin.json");
+
+  assert.equal(plugin.name, "handoff");
+  assert.equal(plugin.version, pkg.version);
+  assert.equal(plugin.repository, "https://github.com/rhishi99/handoff");
+});
+
+test("marketplace.json has required metadata and single handoff plugin", () => {
+  const marketplace = readJson(".claude-plugin/marketplace.json");
+
+  assert.equal(marketplace.name, "handoff-marketplace");
+  assert.deepEqual(marketplace.owner, { name: "rhishi99" });
+  assert.ok(Array.isArray(marketplace.plugins), "plugins must be an array");
+  assert.equal(marketplace.plugins.length, 1);
+  assert.equal(marketplace.plugins[0].name, "handoff");
+  assert.equal(marketplace.plugins[0].source, "./");
+});
+
+test("examples/settings.snippet.json uses $HOME and never ~ inside quotes", () => {
+  const snippet = readJson("examples/settings.snippet.json");
+  assert.ok(snippet.hooks && typeof snippet.hooks === "object");
+
+  const events = Object.keys(snippet.hooks);
+  assert.ok(events.length >= 4, "expected all hook events in snippet");
+
+  for (const eventName of events) {
+    const groups = snippet.hooks[eventName];
+    assert.ok(Array.isArray(groups) && groups.length > 0, `${eventName} must be non-empty`);
+    for (const group of groups) {
+      for (const hook of group.hooks || []) {
+        const cmd = String(hook.command || "");
+        assert.ok(cmd.includes("$HOME/"), `${eventName} command should use $HOME/: ${cmd}`);
+        assert.ok(!cmd.includes("~/"), `${eventName} command must not use ~/: ${cmd}`);
+        assert.ok(!/"[^"]*~[^"]*"/.test(cmd), `${eventName} command must not have ~ inside quotes: ${cmd}`);
+      }
+    }
+  }
+});
+
+test("every hook command in hooks/hooks.json references an existing script", () => {
+  const hooksJson = readJson("hooks/hooks.json");
+  assert.ok(hooksJson.hooks && typeof hooksJson.hooks === "object");
+
+  let checked = 0;
+  for (const [eventName, groups] of Object.entries(hooksJson.hooks)) {
+    assert.ok(Array.isArray(groups), `${eventName} must be an array`);
+    for (const group of groups) {
+      for (const hook of group.hooks || []) {
+        assert.equal(hook.type, "command");
+        const expanded = String(hook.command || "").replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, ROOT);
+        const match = expanded.match(/^node\s+"([^"]+)"(?:\s|$)/) || expanded.match(/^node\s+(\S+)/);
+        assert.ok(match, `could not parse script path from ${eventName} command: ${hook.command}`);
+        const scriptPath = path.resolve(match[1]);
+        assert.ok(
+          fs.existsSync(scriptPath) && fs.statSync(scriptPath).isFile(),
+          `missing hook script for ${eventName}: ${scriptPath}`
+        );
+        checked += 1;
+      }
+    }
+  }
+  assert.ok(checked >= 4, "expected at least 4 hook commands");
+});
+
+test("skills/handoff/SKILL.md has valid frontmatter and required instructions", () => {
+  const content = fs.readFileSync(path.join(ROOT, "skills/handoff/SKILL.md"), "utf8");
+  const lines = content.replace(/\r?\n$/, "").split(/\r?\n/);
+  assert.ok(lines.length < 120, `SKILL.md must be under 120 lines (got ${lines.length})`);
+
+  const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+  assert.ok(fmMatch, "SKILL.md must start with YAML frontmatter delimited by ---");
+
+  const fmText = fmMatch[1];
+  const body = fmMatch[2];
+  const allowedFmKeys = new Set([
+    "name",
+    "description",
+    "license",
+    "compatibility",
+    "metadata",
+    "allowed-tools",
+  ]);
+  for (const line of fmText.split(/\r?\n/)) {
+    const keyMatch = line.match(/^([A-Za-z0-9-]+):/);
+    if (keyMatch) {
+      assert.ok(allowedFmKeys.has(keyMatch[1]), `unexpected SKILL.md frontmatter field: ${keyMatch[1]}`);
+    }
+  }
+  const nameMatch = fmText.match(/^name:\s*(.+)$/m);
+  const descMatch = fmText.match(/^description:\s*(.+)$/m);
+  assert.ok(nameMatch && nameMatch[1].trim().length > 0, "frontmatter must have non-empty name");
+  assert.ok(descMatch && descMatch[1].trim().length > 0, "frontmatter must have non-empty description");
+  assert.equal(nameMatch[1].trim(), "handoff");
+
+  // Root resolution: session-start directory / CLAUDE_PROJECT_DIR, not a cd subdirectory
+  assert.match(body, /CLAUDE_PROJECT_DIR/, "SKILL.md should document CLAUDE_PROJECT_DIR");
+  assert.match(body, /started in/i, "SKILL.md should document resolving root as the directory the session started in");
+
+  // Config and layout precedence matching hooks/handoff-config.js
+  assert.match(body, /\.handoff\/config\.json/, "SKILL.md should document .handoff/config.json");
+  assert.match(body, /HANDOFF_LAYOUT/, "SKILL.md should document HANDOFF_LAYOUT");
+  assert.match(body, /HANDOFF_DIR/, "SKILL.md should document HANDOFF_DIR");
+  assert.match(body, /handoffDir/, "SKILL.md should document config.json handoffDir");
+  assert.match(body, /templatePath/, "SKILL.md should document templatePath");
+  assert.match(body, /write-log\.js/, "SKILL.md should mention write-log.js");
+  assert.match(body, /check-note\.js/, "SKILL.md should mention check-note.js");
+
+  // Progressive disclosure references exist and are linked
+  const defaultRef = path.join(ROOT, "skills/handoff/references/default-layout.md");
+  const obsidianRef = path.join(ROOT, "skills/handoff/references/obsidian-layout.md");
+  assert.ok(fs.existsSync(defaultRef), "missing skills/handoff/references/default-layout.md");
+  assert.ok(fs.existsSync(obsidianRef), "missing skills/handoff/references/obsidian-layout.md");
+  assert.match(body, /references\/default-layout\.md/, "SKILL.md should link references/default-layout.md");
+  assert.match(body, /references\/obsidian-layout\.md/, "SKILL.md should link references/obsidian-layout.md");
+  assert.match(
+    fs.readFileSync(obsidianRef, "utf8"),
+    /templatePath/,
+    "obsidian-layout.md should document templatePath"
+  );
+
+  // Write tool preference over shell redirects
+  assert.match(body, /`Write`/, "SKILL.md should mention the Write tool");
+  assert.match(body, /shell redirect/i, "SKILL.md should warn against shell redirects");
+});
+
+test("plugin.json userConfig exposes main optional options mapped to CONFIG_KEYS", () => {
+  const plugin = readJson(".claude-plugin/plugin.json");
+  assert.ok(plugin.userConfig && typeof plugin.userConfig === "object");
+
+  const validTypes = new Set(["string", "number", "boolean", "directory", "file"]);
+  const pluginOptToKey = new Map(
+    CONFIG_KEYS.map((def) => [def.pluginOption.replace(/^CLAUDE_PLUGIN_OPTION_/, "").toLowerCase(), def])
+  );
+  const dynamicDefaultKeys = new Set(["layout", "handoff_dir", "block_tokens"]);
+
+  for (const [optName, opt] of Object.entries(plugin.userConfig)) {
+    assert.ok(pluginOptToKey.has(optName), `unexpected userConfig key: ${optName}`);
+    assert.ok(validTypes.has(opt.type), `invalid userConfig type for ${optName}: ${opt.type}`);
+    assert.equal(typeof opt.title, "string", `${optName} needs title`);
+    assert.ok(opt.title.trim().length > 0, `${optName} title must be non-empty`);
+    assert.equal(typeof opt.description, "string", `${optName} needs description`);
+    assert.ok(opt.description.trim().length > 0, `${optName} description must be non-empty`);
+    assert.equal(opt.required, false, `${optName} must have required: false`);
+    if (dynamicDefaultKeys.has(optName)) {
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(opt, "default"),
+        false,
+        `${optName} must omit static default`
+      );
+    }
+  }
+
+  for (const expected of [
+    "enabled",
+    "resume",
+    "mode",
+    "layout",
+    "handoff_dir",
+    "warn_tokens",
+    "wrap_tokens",
+    "block_tokens",
+    "step_tokens",
+  ]) {
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(plugin.userConfig, expected),
+      `missing expected userConfig key: ${expected}`
+    );
+  }
+});
+
+test("docs/CONFIGURATION.md documents all keys, doc URLs, userConfig rationale, and two examples", () => {
+  const docPath = path.join(ROOT, "docs", "CONFIGURATION.md");
+  const content = fs.readFileSync(docPath, "utf8");
+
+  assert.ok(
+    content.includes("https://code.claude.com/docs/en/plugins-reference"),
+    "must cite plugins-reference URL"
+  );
+  assert.ok(
+    content.includes("https://code.claude.com/docs/en/hooks"),
+    "must cite hooks reference URL"
+  );
+
+  for (const def of CONFIG_KEYS) {
+    assert.ok(content.includes(`\`${def.key}\``), `docs missing key ${def.key}`);
+  }
+
+  const jsonBlocks = content.match(/```json[\s\S]*?```/g) || [];
+  assert.ok(jsonBlocks.length >= 2, `expected at least 2 JSON examples, found ${jsonBlocks.length}`);
+  for (const block of jsonBlocks) {
+    const raw = block.replace(/^```json\r?\n/, "").replace(/\r?\n```$/, "");
+    assert.doesNotThrow(() => JSON.parse(raw), `invalid JSON example in CONFIGURATION.md:\n${raw}`);
+  }
+});
+
+test("README.md links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md and every relative link and scripts/ path exists", () => {
+  const readmePath = path.join(ROOT, "README.md");
+  const content = fs.readFileSync(readmePath, "utf8");
+
+  assert.match(content, /\]\(docs\/CONFIGURATION\.md\)/, "README.md must link docs/CONFIGURATION.md");
+  assert.match(content, /\]\(docs\/AGENT-SUPPORT\.md\)/, "README.md must link docs/AGENT-SUPPORT.md");
+  assert.match(content, /scripts\/doctor\.js/, "README.md must cover scripts/doctor.js");
+  assert.match(content, /--uninstall/, "README.md must cover --uninstall");
+  assert.match(content, /##\s+Troubleshooting\b/i, "README.md must have a Troubleshooting section");
+
+  const linkRe = /\[[^\]]*\]\(([^)]+)\)/g;
+  let linkCount = 0;
+  let match;
+  while ((match = linkRe.exec(content)) !== null) {
+    const rawTarget = match[1].trim();
+    if (
+      !rawTarget ||
+      rawTarget.startsWith("http://") ||
+      rawTarget.startsWith("https://") ||
+      rawTarget.startsWith("mailto:") ||
+      rawTarget.startsWith("#")
+    ) {
+      continue;
+    }
+    const relTarget = rawTarget.split("#")[0].split("?")[0].trim();
+    assert.doesNotMatch(
+      relTarget,
+      /^[a-zA-Z][a-zA-Z0-9+.-]*:/,
+      `README.md link uses unsupported scheme: ${rawTarget}`
+    );
+    assert.ok(
+      !path.isAbsolute(relTarget) && !relTarget.startsWith("/") && !relTarget.startsWith("\\"),
+      `README.md link must be repository-relative: ${rawTarget}`
+    );
+    const resolved = path.resolve(ROOT, relTarget);
+    const fromRoot = path.relative(ROOT, resolved);
+    assert.ok(
+      !fromRoot.startsWith("..") && !path.isAbsolute(fromRoot),
+      `README.md link escapes repository root: ${rawTarget}`
+    );
+    assert.ok(fs.existsSync(resolved), `README.md relative link does not exist: ${rawTarget}`);
+    linkCount += 1;
+  }
+  assert.ok(linkCount >= 2, "expected README.md to contain at least 2 relative links");
+
+  const scriptRe = /\bscripts\/([^\s)`"'<>]+)/g;
+  let scriptCount = 0;
+  while ((match = scriptRe.exec(content)) !== null) {
+    const rawSubpath = match[1].replace(/[.,;:]+$/, "");
+    const scriptRel = `scripts/${rawSubpath}`;
+    const scriptAbs = path.resolve(ROOT, scriptRel);
+    const fromRoot = path.relative(ROOT, scriptAbs);
+    assert.ok(
+      !fromRoot.startsWith("..") && !path.isAbsolute(fromRoot),
+      `README.md scripts/ path escapes repository root: ${scriptRel}`
+    );
+    assert.ok(
+      fs.existsSync(scriptAbs) && fs.statSync(scriptAbs).isFile(),
+      `README.md references missing script: ${scriptRel}`
+    );
+    scriptCount += 1;
+  }
+  assert.ok(scriptCount >= 3, "expected README.md to reference at least 3 scripts/ paths");
+});

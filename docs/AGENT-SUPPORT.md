@@ -1,0 +1,40 @@
+# Agent Support
+
+**Token warnings and the gate work in Claude Code only.** No test in this repository proves that `session-length-guard.js` or `resume-pointer.js` works in any other coding agent.
+
+For all other verified agents listed below, `node scripts/install.js --agent <name>` installs only the `skills/handoff/` bundle into the agent's documented project-level skill directory.
+
+## Support matrix
+
+| Agent | `--agent` name | Project skill location | Global skill location (reference) | Token guard works? | Official doc URL | Date checked |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | *(omit `--agent`)* | `.claude/skills/handoff/` | `~/.claude/skills/handoff/` | Yes (hooks + skill) | https://code.claude.com/docs/en/skills (hooks: https://docs.anthropic.com/en/docs/claude-code/hooks -> https://code.claude.com/docs/en/hooks) | 2026-12-19 |
+| Codex CLI | `codex` | `.agents/skills/handoff/` | `~/.agents/skills/handoff/` | No (Claude Code only) | https://developers.openai.com/codex/skills (redirects to https://learn.chatgpt.com/docs/build-skills) | 2026-12-19 |
+| Gemini CLI | `gemini` | `.gemini/skills/handoff/` | `~/.gemini/skills/handoff/` | No (Claude Code only) | https://geminicli.com/docs/cli/skills/ | 2026-12-19 |
+| Antigravity | `antigravity` | `.agents/skills/handoff/` | `~/.gemini/config/skills/handoff/` | No (Claude Code only) | https://antigravity.google/docs/skills/ | 2026-12-19 |
+| Cursor | `cursor` | `.cursor/skills/handoff/` | `~/.cursor/skills/handoff/` | No (Claude Code only) | https://cursor.com/docs/context/skills (redirects to https://docs.grok.com/build/agents-window/skills) | 2026-12-19 |
+| OpenCode | `opencode` | `.opencode/skills/handoff/` | `~/.config/opencode/skills/handoff/` | No (Claude Code only) | https://opencode.ai/docs/skills | 2026-12-19 |
+| GitHub Copilot | `copilot` | `.github/skills/handoff/` | `~/.copilot/skills/handoff/` | No (Claude Code only) | https://docs.github.com/en/copilot/concepts/customizations/agent-skills | 2026-12-19 |
+
+## Notes and unverified behavior
+
+- **Token warnings and gate:** Supported in Claude Code only. Other agents are **not verified** for hook events or blocking gates.
+- **In-agent runtime discovery:** Copying files to each agent's documented project path is tested in `tests/agent-install.test.js`. Automatic skill triggering and slash-command invocation inside Codex CLI, Gemini CLI, Antigravity, Cursor, OpenCode, and GitHub Copilot are **not verified** by automated tests in this repository.
+- **Alternate compatible paths documented by vendors:**
+  - Gemini CLI also reads `.agents/skills/` (project) and `~/.agents/skills/` (user).
+  - Antigravity keeps backward compatibility for `.agent/skills/` and also reads `~/.agents/skills/`.
+  - Cursor's official URL redirected to `https://docs.grok.com/build/agents-window/skills` on 2026-12-19; that page documents `.cursor/skills/` and `.agents/skills/` for Agents Window (`.agents/skills/` is shared with the Terminal UI).
+  - OpenCode also reads `.claude/skills/` and `.agents/skills/` (project), and `~/.claude/skills/` and `~/.agents/skills/` (global).
+  - GitHub Copilot also reads `.claude/skills/` and `.agents/skills/` (project), and `~/.agents/skills/` (personal).
+- **Bundled helper script caveat:** Standalone `--agent` installs do not copy `hooks/handoff-config.js`. `SKILL.md`, `references/`, and `scripts/check-note.js` are self-contained, while `scripts/write-log.js` requires `hooks/handoff-config.js` three directories above it (so running `write-log.js` from an agent-only copy is **not verified** / unsupported without the repository's `hooks/` directory).
+
+## Usage
+
+```sh
+node scripts/install.js --agent <name>                  # install skill to project root (cwd)
+node scripts/install.js --agent <name> --target <dir>   # install skill relative to <dir>
+node scripts/install.js --agent <name> --dry-run        # preview changes without writing
+node scripts/install.js --agent <name> --uninstall      # remove the installed handoff skill
+```
+
+Passing an unknown or unverified name to `--agent` exits non-zero and prints the valid names.
