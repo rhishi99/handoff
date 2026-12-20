@@ -49,16 +49,18 @@
       "CONTRIBUTING.md",
       "SECURITY.md",
       "CHANGELOG.md"
+    ],
+    "denyExceptions": [
+      ".github/workflows/test.yml"
     ]
   },
   "draftCriteria": {
     "route": "agy/gemini-4-hydrogen-high"
   },
-  "schemaVersion": 1,
   "sharpen": {
     "mode": "off"
   },
-  "parallel": 1,
+  "parallel": 2,
   "maxCycles": 3,
   "continueOnFailure": true,
   "commit": {
@@ -201,5 +203,9 @@
         "opencode/opencode:nemotron-3.5-super-vl-free"
       ]
     }
-  }
+  },
+  "fast": {
+    "enabled": true
+  },
+  "schemaVersion": 1
 }
