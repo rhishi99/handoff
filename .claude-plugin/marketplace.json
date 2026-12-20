@@ -1,5 +1,6 @@
 {
   "name": "handoff-marketplace",
+  "description": "Marketplace for the handoff plugin: session handoff skill with a token-aware session-length guard for Claude Code.",
   "owner": {
     "name": "rhishi99"
   },
