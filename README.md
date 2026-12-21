@@ -76,7 +76,7 @@ flowchart LR
   - Set `HANDOFF_MODE=warn` for soft warnings without blocking.
   - Running subagents are exempted from blocks by default so in-flight work can finish.
 - **Hand off (`/handoff` or `/handoff:handoff`):** writes `.handoff/CURRENT.md` (at most 25 lines) and appends a detailed entry to `.handoff/logs/YYYY-MM-DD.md` (or uses `obsidian-memory/` when detected).
-- **Resume (`SessionStart`):** prints a one-line pointer to the current handoff file on new or compacted sessions without auto-injecting the full note.
+- **Resume (`SessionStart`):** prints a one-line pointer to the current handoff file at every session start (new, resumed, cleared or compacted) without auto-injecting the full note.
 
 ## Configuration
 
