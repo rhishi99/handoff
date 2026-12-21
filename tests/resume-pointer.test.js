@@ -130,3 +130,12 @@ test("invalid config values never crash resume-pointer and fall back to defaults
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("non-object stdin JSON (null, number, array) exits 0 with no output", () => {
+  for (const input of ["null", "5", "true", '"x"', "[]"]) {
+    const r = spawnSync(process.execPath, [HOOK], { input, env: cleanEnv(), encoding: "utf8" });
+    assert.equal(r.status, 0, `input ${input}: ${r.stderr}`);
+    assert.equal(r.stdout, "");
+    assert.equal(r.stderr, "");
+  }
+});
