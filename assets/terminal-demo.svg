@@ -6,76 +6,76 @@
     </style>
   </defs>
 
-  <!-- Outer terminal frame (mineral dusk, sharp border so it pops on both white and #0d1117 GitHub themes) -->
-  <rect x="2" y="2" width="876" height="564" rx="14" fill="#111416" stroke="#313638" stroke-width="2"/>
+  <!-- Outer terminal frame (cobalt ink, sharp border so it pops on both white and #0d1117 GitHub themes) -->
+  <rect x="2" y="2" width="876" height="564" rx="14" fill="#0a0b12" stroke="#4c526b" stroke-width="2"/>
 
   <!-- Top chrome bar -->
-  <path d="M2,16 C2,8.27 8.27,2 16,2 H864 C871.73,2 878,8.27 878,16 V46 H2 Z" fill="#191d20"/>
-  <line x1="2" y1="46" x2="878" y2="46" stroke="#2c3135" stroke-width="1"/>
-  <circle cx="24" cy="24" r="5" fill="#4f565a"/>
-  <circle cx="42" cy="24" r="5" fill="#4f565a"/>
-  <circle cx="60" cy="24" r="5" fill="#4f565a"/>
-  <text class="mono" x="440" y="29" text-anchor="middle" fill="#9da2a5" font-size="13">claude code &#183; handoff session-length-guard</text>
-  <text class="mono" x="854" y="29" text-anchor="end" fill="#72797b" font-size="12">default thresholds</text>
+  <path d="M2,16 C2,8.27 8.27,2 16,2 H864 C871.73,2 878,8.27 878,16 V46 H2 Z" fill="#11131c"/>
+  <line x1="2" y1="46" x2="878" y2="46" stroke="#343a55" stroke-width="1"/>
+  <circle cx="24" cy="24" r="5" fill="#4c526b"/>
+  <circle cx="42" cy="24" r="5" fill="#4c526b"/>
+  <circle cx="60" cy="24" r="5" fill="#4c526b"/>
+  <text class="mono" x="440" y="29" text-anchor="middle" fill="#adb2c4" font-size="13">claude code &#183; handoff session-length-guard</text>
+  <text class="mono" x="854" y="29" text-anchor="end" fill="#8990a8" font-size="12">default thresholds</text>
 
   <!-- Compact threshold ruler -->
   <g transform="translate(28, 66)">
-    <rect x="0" y="10" width="824" height="6" rx="3" fill="#23282b"/>
-    <rect x="0" y="10" width="412" height="6" rx="3" fill="#72cb8c"/>
-    <rect x="412" y="10" width="124" height="6" rx="3" fill="#f1ba56"/>
-    <rect x="536" y="10" width="82" height="6" rx="3" fill="#fc9760"/>
-    <rect x="618" y="10" width="206" height="6" rx="3" fill="#fa7c75"/>
-    <line x1="412" y1="5" x2="412" y2="21" stroke="#f1ba56" stroke-width="2"/>
-    <line x1="536" y1="5" x2="536" y2="21" stroke="#fc9760" stroke-width="2"/>
-    <line x1="618" y1="5" x2="618" y2="21" stroke="#fa7c75" stroke-width="2"/>
-    <text class="mono" x="0" y="34" fill="#72797b" font-size="11">0k</text>
-    <text class="mono" x="412" y="34" text-anchor="middle" fill="#f1ba56" font-size="11">100k warn</text>
-    <text class="mono" x="536" y="34" text-anchor="middle" fill="#fc9760" font-size="11">130k wrap</text>
-    <text class="mono" x="618" y="34" text-anchor="middle" fill="#fa7c75" font-size="11">150k block</text>
-    <text class="mono" x="824" y="34" text-anchor="end" fill="#72797b" font-size="11">200k headless</text>
+    <rect x="0" y="10" width="824" height="6" rx="3" fill="#1b1e2b"/>
+    <rect x="0" y="10" width="412" height="6" rx="3" fill="#4c526b"/>
+    <rect x="412" y="10" width="124" height="6" rx="3" fill="#8f7d3a"/>
+    <rect x="536" y="10" width="82" height="6" rx="3" fill="#c7a83a"/>
+    <rect x="618" y="10" width="206" height="6" rx="3" fill="#ffd23a"/>
+    <line x1="412" y1="5" x2="412" y2="21" stroke="#ffd23a" stroke-width="2"/>
+    <line x1="536" y1="5" x2="536" y2="21" stroke="#ffd23a" stroke-width="2"/>
+    <line x1="618" y1="5" x2="618" y2="21" stroke="#ffd23a" stroke-width="2"/>
+    <text class="mono" x="0" y="34" fill="#8990a8" font-size="11">0k</text>
+    <text class="mono" x="412" y="34" text-anchor="middle" fill="#ffd23a" font-size="11">100k warn</text>
+    <text class="mono" x="536" y="34" text-anchor="middle" fill="#ffd23a" font-size="11">130k wrap</text>
+    <text class="mono" x="618" y="34" text-anchor="middle" fill="#ffd23a" font-size="11">150k block</text>
+    <text class="mono" x="824" y="34" text-anchor="end" fill="#8990a8" font-size="11">200k headless</text>
   </g>
 
   <!-- Step 1: 100k warn -->
   <g transform="translate(28, 124)">
-    <rect x="0" y="0" width="824" height="84" rx="8" fill="#181c1f" stroke="#363225" stroke-width="1"/>
-    <rect x="14" y="13" width="84" height="20" rx="10" fill="#2e2614" stroke="#f1ba56" stroke-opacity="0.45" stroke-width="1"/>
-    <text class="mono" x="56" y="27" text-anchor="middle" fill="#f1ba56" font-size="11" font-weight="600">1 &#183; WARN</text>
-    <text class="mono" x="112" y="27" fill="#9da2a5" font-size="12">UserPromptSubmit / PostToolUse &#183; ~102k tokens</text>
-    <text class="mono" x="16" y="54" fill="#f1ba56" font-size="12.5">SESSION LENGTH: context is ~102k tokens. Finish the current step, then /handoff.</text>
-    <text class="mono" x="16" y="72" fill="#e3e7e9" font-size="12.5">Work blocks at 150k.</text>
+    <rect x="0" y="0" width="824" height="84" rx="8" fill="#11131c" stroke="#343a55" stroke-width="1"/>
+    <rect x="14" y="13" width="84" height="20" rx="10" fill="#1b1e2b" stroke="#ffd23a" stroke-opacity="0.45" stroke-width="1"/>
+    <text class="mono" x="56" y="27" text-anchor="middle" fill="#ffd23a" font-size="11" font-weight="600">1 &#183; WARN</text>
+    <text class="mono" x="112" y="27" fill="#adb2c4" font-size="12">UserPromptSubmit / PostToolUse &#183; ~102k tokens</text>
+    <text class="mono" x="16" y="54" fill="#ffd23a" font-size="12.5">SESSION LENGTH: context is ~102k tokens. Finish the current step, then /handoff.</text>
+    <text class="mono" x="16" y="72" fill="#f4f5f8" font-size="12.5">Work blocks at 150k.</text>
   </g>
 
   <!-- Step 2: 150k block -->
   <g transform="translate(28, 220)">
-    <rect x="0" y="0" width="824" height="94" rx="8" fill="#181c1f" stroke="#3d2827" stroke-width="1"/>
-    <rect x="14" y="13" width="90" height="20" rx="10" fill="#2e1817" stroke="#fa7c75" stroke-opacity="0.5" stroke-width="1"/>
-    <text class="mono" x="59" y="27" text-anchor="middle" fill="#fa7c75" font-size="11" font-weight="600">2 &#183; BLOCK</text>
-    <text class="mono" x="118" y="27" fill="#9da2a5" font-size="12">PreToolUse &#183; ~151k tokens (only handoff work allowed; override length adds 30k)</text>
-    <text class="mono" x="16" y="55" fill="#fa7c75" font-size="12.5">SESSION LENGTH: context is ~151k tokens. Work is blocked except the handoff.</text>
-    <text class="mono" x="16" y="75" fill="#e3e7e9" font-size="12.5">Type /handoff, or "override length" for 30k more.</text>
+    <rect x="0" y="0" width="824" height="94" rx="8" fill="#11131c" stroke="#343a55" stroke-width="1"/>
+    <rect x="14" y="13" width="90" height="20" rx="10" fill="#ffd23a" stroke="#ffd23a" stroke-opacity="0.5" stroke-width="1"/>
+    <text class="mono" x="59" y="27" text-anchor="middle" fill="#0e1433" font-size="11" font-weight="600">2 &#183; BLOCK</text>
+    <text class="mono" x="118" y="27" fill="#adb2c4" font-size="12">PreToolUse &#183; ~151k tokens (only handoff work allowed; override length adds 30k)</text>
+    <text class="mono" x="16" y="55" fill="#ffd23a" font-size="12.5">SESSION LENGTH: context is ~151k tokens. Work is blocked except the handoff.</text>
+    <text class="mono" x="16" y="75" fill="#f4f5f8" font-size="12.5">Type /handoff, or "override length" for 30k more.</text>
   </g>
 
   <!-- Step 3: /handoff -->
   <g transform="translate(28, 326)">
-    <rect x="0" y="0" width="824" height="104" rx="8" fill="#181c1f" stroke="#243a3c" stroke-width="1"/>
-    <rect x="14" y="13" width="106" height="20" rx="10" fill="#132c2f" stroke="#44c8cc" stroke-opacity="0.5" stroke-width="1"/>
-    <text class="mono" x="67" y="27" text-anchor="middle" fill="#44c8cc" font-size="11" font-weight="600">3 &#183; /HANDOFF</text>
-    <text class="mono" x="134" y="27" fill="#9da2a5" font-size="12">settles running work &#183; writes note and dated log</text>
-    <text class="mono" x="16" y="54" fill="#44c8cc" font-size="13">&gt; /handoff</text>
-    <text class="mono" x="16" y="74" fill="#e3e7e9" font-size="12.5">wrote .handoff/CURRENT.md (max 25 lines)</text>
-    <text class="mono" x="16" y="92" fill="#9da2a5" font-size="12">appended .handoff/logs/YYYY-MM-DD.md</text>
+    <rect x="0" y="0" width="824" height="104" rx="8" fill="#11131c" stroke="#343a55" stroke-width="1"/>
+    <rect x="14" y="13" width="106" height="20" rx="10" fill="#2343c9" stroke="#2343c9" stroke-opacity="0.5" stroke-width="1"/>
+    <text class="mono" x="67" y="27" text-anchor="middle" fill="#f4f6fb" font-size="11" font-weight="600">3 &#183; /HANDOFF</text>
+    <text class="mono" x="134" y="27" fill="#adb2c4" font-size="12">settles running work &#183; writes note and dated log</text>
+    <text class="mono" x="16" y="54" fill="#ffd23a" font-size="13">&gt; /handoff</text>
+    <text class="mono" x="16" y="74" fill="#f4f5f8" font-size="12.5">wrote .handoff/CURRENT.md (max 25 lines)</text>
+    <text class="mono" x="16" y="92" fill="#adb2c4" font-size="12">appended .handoff/logs/YYYY-MM-DD.md</text>
   </g>
 
   <!-- Step 4: Next session pointer -->
   <g transform="translate(28, 442)">
-    <rect x="0" y="0" width="824" height="74" rx="8" fill="#181c1f" stroke="#25392c" stroke-width="1"/>
-    <rect x="14" y="13" width="128" height="20" rx="10" fill="#15281c" stroke="#72cb8c" stroke-opacity="0.5" stroke-width="1"/>
-    <text class="mono" x="78" y="27" text-anchor="middle" fill="#72cb8c" font-size="11" font-weight="600">4 &#183; NEXT SESSION</text>
-    <text class="mono" x="156" y="27" fill="#9da2a5" font-size="12">SessionStart &#183; one-line pointer (does not load full note)</text>
-    <text class="mono" x="16" y="55" fill="#72cb8c" font-size="12.5">Handoff found: .handoff/CURRENT.md &#8212; read it to resume where the last session left off.</text>
+    <rect x="0" y="0" width="824" height="74" rx="8" fill="#11131c" stroke="#343a55" stroke-width="1"/>
+    <rect x="14" y="13" width="128" height="20" rx="10" fill="#1b1e2b" stroke="#f4f5f8" stroke-opacity="0.5" stroke-width="1"/>
+    <text class="mono" x="78" y="27" text-anchor="middle" fill="#f4f5f8" font-size="11" font-weight="600">4 &#183; NEXT SESSION</text>
+    <text class="mono" x="156" y="27" fill="#adb2c4" font-size="12">SessionStart &#183; one-line pointer (does not load full note)</text>
+    <text class="mono" x="16" y="55" fill="#f4f5f8" font-size="12.5">Handoff found: .handoff/CURRENT.md &#8212; read it to resume where the last session left off.</text>
   </g>
 
   <!-- Footer bar inside terminal -->
-  <text class="mono" x="28" y="544" fill="#72797b" font-size="11.5">cost guard, not a security sandbox &#183; zero model calls &#183; fails open on internal errors</text>
-  <text class="mono" x="852" y="544" text-anchor="end" fill="#72797b" font-size="11.5">HANDOFF_MODE=warn</text>
+  <text class="mono" x="28" y="544" fill="#8990a8" font-size="11.5">cost guard, not a security sandbox &#183; zero model calls &#183; fails open on internal errors</text>
+  <text class="mono" x="852" y="544" text-anchor="end" fill="#8990a8" font-size="11.5">HANDOFF_MODE=warn</text>
 </svg>
