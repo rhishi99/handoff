@@ -36,8 +36,10 @@ Prefer the `Write` tool (or `Edit` when appending to an existing file) over shel
 When not blocked by `session-length-guard`, you can scaffold or append the dated log entry with:
 
 ```sh
-node skills/handoff/scripts/write-log.js
+node "${CLAUDE_SKILL_DIR}/scripts/write-log.js"
 ```
+
+Agents without `${CLAUDE_SKILL_DIR}` should use the folder that holds `SKILL.md` to locate `scripts/write-log.js` and `scripts/check-note.js`.
 
 It calls `loadLogTemplate` from `hooks/handoff-config.js`, applying `templatePath` when present and readable or falling back to the default template. When blocked (only `check-note.js` is permitted through the shell gate), use `Read` on `templatePath` if configured (falling back to the default template if missing or unreadable), then update the log with `Write`/`Edit`.
 
@@ -58,7 +60,7 @@ Writing rules (both layouts):
 Run the checker on every written file:
 
 ```sh
-node skills/handoff/scripts/check-note.js <path-to-note> [more-paths...]
+node "${CLAUDE_SKILL_DIR}/scripts/check-note.js" <path-to-note> [more-paths...]
 ```
 
 Fix any reported line length, missing/reordered heading, relative date, or secret finding before finishing.

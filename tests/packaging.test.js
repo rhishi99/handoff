@@ -137,6 +137,21 @@ test("skills/handoff/SKILL.md has valid frontmatter and required instructions", 
   assert.match(body, /templatePath/, "SKILL.md should document templatePath");
   assert.match(body, /write-log\.js/, "SKILL.md should mention write-log.js");
   assert.match(body, /check-note\.js/, "SKILL.md should mention check-note.js");
+  assert.match(
+    body,
+    /"\$\{CLAUDE_SKILL_DIR\}\/scripts\/write-log\.js"/,
+    "SKILL.md should invoke write-log.js using quoted ${CLAUDE_SKILL_DIR}"
+  );
+  assert.match(
+    body,
+    /"\$\{CLAUDE_SKILL_DIR\}\/scripts\/check-note\.js"/,
+    "SKILL.md should invoke check-note.js using quoted ${CLAUDE_SKILL_DIR}"
+  );
+  assert.match(
+    body,
+    /folder that holds `SKILL\.md`/i,
+    "SKILL.md should explain that agents without ${CLAUDE_SKILL_DIR} use the folder that holds SKILL.md"
+  );
 
   // Progressive disclosure references exist and are linked
   const defaultRef = path.join(ROOT, "skills/handoff/references/default-layout.md");

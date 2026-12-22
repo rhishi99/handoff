@@ -279,8 +279,9 @@ function main() {
     return;
   }
 
+  copyDir(path.join(REPO_ROOT, "skills", "handoff"), path.join(target, "skills", "handoff"), opts.dryRun);
+
   const copies = [
-    [path.join(REPO_ROOT, "skills", "handoff", "SKILL.md"), path.join(target, "skills", "handoff", "SKILL.md")],
     [path.join(REPO_ROOT, "hooks", "handoff-config.js"), path.join(target, "hooks", "handoff-config.js")],
     [path.join(REPO_ROOT, "hooks", GUARD_NAME), path.join(target, "hooks", GUARD_NAME)],
   ];
