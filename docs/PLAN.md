@@ -77,5 +77,5 @@ Copilot and the rest, using `docs/DISTRIBUTION.md`.
 - H14 fixes a v0.1.0 defect: the installer copied `SKILL.md` without its `references/` and `scripts/`.
 - Integration branch: `harness/v0.1.1`.
 - The owner approves the listing icon before the first directory submission, because it cannot be changed later.
-- Icon approved by the owner on 2026-12-22: `.claude-plugin/icon.png`.
+- Icon approved by the owner on 2026-12-22.
 - `npm publish` and the directory submission happen only after the owner's approval. `npm login` is an owner step.
