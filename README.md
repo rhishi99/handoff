@@ -35,17 +35,18 @@
 
 A long Claude Code session re-reads its full conversation history on every turn, which raises cost and dulls focus. `handoff` pairs a `/handoff` skill (`/handoff:handoff` when installed as a plugin) with a zero-dependency `session-length-guard` hook and an optional `resume-pointer` hook so sessions stop cleanly at adjustable token limits and resume from a short local Markdown note.
 
-- **Local and dependency-free:** Node.js >= 18, standard library only, zero npm dependencies, zero model calls, zero network traffic.
+- **Local and dependency-free:** Node.js >= 18, standard library only, zero npm dependencies, zero model calls. Nothing is sent over the network: all hook reads and state stay on your local disk.
 - **Cost guard, not a security sandbox:** `session-length-guard` fails open (exits `0` with no output) on internal errors so a hook issue never locks you out of your session.
 
 ## Quick Start
 
 Choose **one** install method at a time (copied install or plugin, never both together; running both registers duplicate hooks on every turn).
 
-1. **Install globally (from a clone of this repo):**
+1. **Install via npm (or from a clone of this repo):**
    ```bash
-   node scripts/install.js
+   npx @rhishi99/handoff@0.1.1 install
    ```
+   Or install the CLI globally with `npm install -g @rhishi99/handoff@0.1.1` and run `handoff install`, or from a clone: `node scripts/install.js`.
    Or install directly as a Claude Code plugin (exposes `/handoff:handoff`):
    ```bash
    claude plugin marketplace add rhishi99/handoff
@@ -53,8 +54,9 @@ Choose **one** install method at a time (copied install or plugin, never both to
    ```
 2. **Verify your setup:**
    ```bash
-   node scripts/doctor.js
+   npx @rhishi99/handoff@0.1.1 doctor
    ```
+   (Or `node scripts/doctor.js` from a repo clone.)
 3. **Checkpoint when reminded:** run `/handoff` (or `/handoff:handoff` for plugin installs) when a session reaches your warn or wrap threshold, then open a fresh session.
 
 See [docs/INSTALL.md](docs/INSTALL.md) for `--project`, `--target`, `--no-resume`, `--dry-run`, manual copy (`examples/settings.snippet.json`), and `--uninstall` commands.
@@ -78,6 +80,12 @@ flowchart LR
   - Running subagents are exempted from blocks by default so in-flight work can finish.
 - **Hand off (`/handoff` or `/handoff:handoff`):** writes `.handoff/CURRENT.md` (at most 25 lines) and appends a detailed entry to `.handoff/logs/YYYY-MM-DD.md` (or uses `obsidian-memory/` when detected).
 - **Resume (`SessionStart`):** prints a one-line pointer to the current handoff file at every session start (new, resumed, cleared or compacted) without auto-injecting the full note.
+
+### What the hooks run
+
+- `hooks/session-length-guard.js` runs locally via Node on `UserPromptSubmit`, `PostToolUse`, and `PreToolUse`. It reads your local Claude Code transcript file to measure context token usage, updates a local state file, and emits warnings or tool-gate denials when thresholds are crossed.
+- `hooks/resume-pointer.js` runs locally via Node on `SessionStart`. It checks your configured handoff directory on disk and prints a one-line pointer if a handoff note exists.
+- Neither hook makes model calls or network requests; nothing is sent over the network.
 
 ## Configuration
 

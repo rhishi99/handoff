@@ -305,3 +305,89 @@ test("README.md links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md and every 
   }
   assert.ok(scriptCount >= 3, "expected README.md to reference at least 3 scripts/ paths");
 });
+
+test("package.json is configured for public npm publishing as @rhishi99/handoff 0.1.1", () => {
+  const pkg = readJson("package.json");
+
+  assert.equal(pkg.name, "@rhishi99/handoff");
+  assert.equal(pkg.version, "0.1.1");
+  assert.equal(Object.prototype.hasOwnProperty.call(pkg, "private"), false, "package.json must not have private");
+  assert.deepEqual(pkg.bin, { handoff: "scripts/cli.js" });
+  assert.ok(Array.isArray(pkg.files) && pkg.files.length > 0, "package.json must define files allow-list");
+  assert.deepEqual(pkg.publishConfig, { access: "public" });
+  assert.ok(pkg.repository, "package.json must define repository");
+  if (typeof pkg.repository === "string") {
+    assert.match(pkg.repository, /github\.com\/rhishi99\/handoff/);
+  } else {
+    assert.equal(pkg.repository.type, "git");
+    assert.match(pkg.repository.url, /github\.com\/rhishi99\/handoff/);
+  }
+});
+
+test("README.md and docs/INSTALL.md document npm install with exact pinned npx version", () => {
+  const pkg = readJson("package.json");
+  const pinnedPkg = `${pkg.name}@${pkg.version}`;
+
+  for (const rel of ["README.md", "docs/INSTALL.md"]) {
+    const content = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.ok(content.includes(pkg.name), `${rel} must document ${pkg.name}`);
+    assert.ok(content.includes(`npx ${pinnedPkg}`), `${rel} must include pinned npx command (${pinnedPkg})`);
+
+    const npxMatches = content.match(/\bnpx\s+[^\r\n`]+/g) || [];
+    for (const cmd of npxMatches) {
+      if (cmd.includes(pkg.name)) {
+        assert.ok(
+          cmd.includes(pinnedPkg),
+          `${rel} npx command must pin exact version ${pinnedPkg}: ${cmd}`
+        );
+      }
+    }
+  }
+});
+
+test("README.md states what the hooks run and that nothing is sent over the network", () => {
+  const content = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.match(content, /session-length-guard\.js/, "README.md must state what hooks run");
+  assert.match(content, /resume-pointer\.js/, "README.md must state what hooks run");
+  assert.match(content, /nothing is sent over the network|no network traffic/i, "README.md must state nothing is sent over the network");
+});
+
+test("no README or docs text puts a bundled image path in backticks or a code block", () => {
+  const mdFiles = [
+    path.join(ROOT, "README.md"),
+    ...fs
+      .readdirSync(path.join(ROOT, "docs"))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => path.join(ROOT, "docs", f)),
+  ];
+
+  const inlineCodeRe = /`([^`\r\n]+)`/g;
+  const fencedBlockRe = /```[\s\S]*?```/g;
+  const imagePathRe = /(?:^|[\s"'(/])(?:\.?\.\/)*(?:assets|\.claude-plugin|site)\/[^\s`"'()<>]+\.(?:png|svg|jpe?g|gif|webp|ico)\b/i;
+
+  for (const filePath of mdFiles) {
+    const rel = path.relative(ROOT, filePath).replace(/\\/g, "/");
+    const content = fs.readFileSync(filePath, "utf8");
+
+    let m;
+    while ((m = inlineCodeRe.exec(content)) !== null) {
+      assert.doesNotMatch(
+        m[1],
+        imagePathRe,
+        `${rel} must not put a bundled image path in backticks: \`${m[1]}\``
+      );
+    }
+    while ((m = fencedBlockRe.exec(content)) !== null) {
+      assert.doesNotMatch(
+        m[0],
+        imagePathRe,
+        `${rel} must not put a bundled image path in a code block`
+      );
+    }
+  }
+});
+
+test("CHANGELOG.md has a 0.1.1 entry", () => {
+  const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
+  assert.match(content, /^##\s+\[?0\.1\.1\]?/m, "CHANGELOG.md must have a 0.1.1 entry");
+});

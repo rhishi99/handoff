@@ -36,7 +36,7 @@ Question: can `handoff` ship like `agy-headless-bridge` (package registry, MCP, 
 ### Claude plugin directory
 
 - `claude plugin validate . --profile directory --strict` (2.1.355): one finding, `ICON_MISSING`.
-- Icon: square PNG, 512-2048 px, under 2 MB, at `.claude-plugin/icon.png`. The listing icon is fixed at first submission.
+- Icon: square PNG, 512-2048 px, under 2 MB, at .claude-plugin/icon.png. The listing icon is fixed at first submission.
 - Scripts run by `node` are on the "held for a reviewer" list, so expect a manual review.
 - Submit at https://claude.ai/directory/manage . This does not add it to `claude-plugins-official`.
 
