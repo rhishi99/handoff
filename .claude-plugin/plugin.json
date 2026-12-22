@@ -1,6 +1,6 @@
 {
   "name": "handoff",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Standardized /handoff skill with a token-aware session-length guard and resume pointer hook for Claude Code.",
   "author": {
     "name": "rhishi99",

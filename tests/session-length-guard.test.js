@@ -620,3 +620,60 @@ test("block gate allows Read on configured existing templatePath but denies Writ
     )
   );
 });
+
+test("block gate allows check-note.js with substituted absolute path for plugin and copied installs, including spaces", () => {
+  const s = makeSession(160000);
+  const pluginDir = path.join(tmpRoot, `plugin dir with spaces ${seq}`);
+  const copiedTarget = path.join(tmpRoot, `copied target with spaces ${seq}`);
+  const installScript = path.resolve(__dirname, "..", "scripts", "install.js");
+
+  // 1. Plugin install in a path with spaces
+  const pluginChecker = path.join(pluginDir, "skills", "handoff", "scripts", "check-note.js");
+  fs.mkdirSync(path.dirname(pluginChecker), { recursive: true });
+  fs.copyFileSync(path.resolve(__dirname, "..", "skills", "handoff", "scripts", "check-note.js"), pluginChecker);
+  assert.equal(
+    s.run(
+      "PreToolUse",
+      bash(`node "${pluginChecker}" ".handoff/CURRENT.md"`),
+      { CLAUDE_PLUGIN_ROOT: pluginDir }
+    ),
+    null
+  );
+
+  // 2. Copied install in a path with spaces, running the installed hook
+  const inst = spawnSync(process.execPath, [installScript, "--target", copiedTarget], { encoding: "utf8" });
+  assert.equal(inst.status, 0, inst.stderr);
+  const copiedHook = path.join(copiedTarget, "hooks", "session-length-guard.js");
+  const copiedChecker = path.join(copiedTarget, "skills", "handoff", "scripts", "check-note.js");
+  assert.ok(fs.existsSync(copiedChecker), "copied install must include check-note.js");
+
+  const payload = JSON.stringify({
+    session_id: "copied-spaces",
+    transcript_path: s.transcript,
+    cwd: s.proj,
+    hook_event_name: "PreToolUse",
+    ...bash(`node "${copiedChecker}" ".handoff/CURRENT.md"`),
+  });
+  const res = spawnSync(process.execPath, [copiedHook], {
+    input: payload,
+    encoding: "utf8",
+    cwd: s.proj,
+    env: { ...process.env, CLAUDE_CONFIG_DIR: copiedTarget, CLAUDE_PROJECT_DIR: s.proj },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "");
+
+  // 3. Unrelated check-note.js in a path with spaces is still denied
+  const rogueChecker = path.join(tmpRoot, `rogue dir ${seq}`, "check-note.js");
+  fs.mkdirSync(path.dirname(rogueChecker), { recursive: true });
+  fs.writeFileSync(rogueChecker, "process.exit(0);\n", "utf8");
+  assert.ok(
+    denied(
+      s.run(
+        "PreToolUse",
+        bash(`node "${rogueChecker}" ".handoff/CURRENT.md"`),
+        { CLAUDE_PLUGIN_ROOT: pluginDir }
+      )
+    )
+  );
+});

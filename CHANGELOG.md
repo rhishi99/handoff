@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.1.1] - 2026-12-22
+
+### Added
+
+- Publishable npm package `@rhishi99/handoff` with `handoff` CLI bin (`scripts/cli.js`) forwarding `install`, `uninstall`, and `doctor` to the existing scripts.
+- `npm pack` allow-list (`files`), tarball unpack/install/doctor verification tests, and exact-version `npx @rhishi99/handoff@0.1.1` install documentation.
+
 ## [Unreleased]
 
 ### Added

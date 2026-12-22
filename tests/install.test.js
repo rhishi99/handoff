@@ -5,7 +5,18 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-const INSTALL = path.join(__dirname, "..", "scripts", "install.js");
+const REPO_ROOT = path.join(__dirname, "..");
+const INSTALL = path.join(REPO_ROOT, "scripts", "install.js");
+
+function listFilesRecursive(dir, base = dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listFilesRecursive(full, base));
+    else if (entry.isFile()) out.push(path.relative(base, full));
+  }
+  return out;
+}
 
 function makeTarget() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "handoff-inst-"));
@@ -20,7 +31,16 @@ test("fresh install copies files and writes valid settings.json", () => {
   try {
     const r = runInstall(["--target", target]);
     assert.equal(r.status, 0, r.stderr);
-    assert.ok(fs.existsSync(path.join(target, "skills", "handoff", "SKILL.md")));
+    const expectedSkillFiles = listFilesRecursive(path.join(REPO_ROOT, "skills", "handoff"));
+    assert.ok(expectedSkillFiles.includes(path.join("references", "default-layout.md")));
+    assert.ok(expectedSkillFiles.includes(path.join("scripts", "write-log.js")));
+    assert.ok(expectedSkillFiles.includes(path.join("scripts", "check-note.js")));
+    for (const rel of expectedSkillFiles) {
+      const destFile = path.join(target, "skills", "handoff", rel);
+      const srcFile = path.join(REPO_ROOT, "skills", "handoff", rel);
+      assert.ok(fs.existsSync(destFile), `missing installed skill file: ${rel}`);
+      assert.deepEqual(fs.readFileSync(destFile), fs.readFileSync(srcFile));
+    }
     assert.ok(fs.existsSync(path.join(target, "hooks", "handoff-config.js")));
     assert.equal(fs.existsSync(path.join(target, "hooks", "lib", "config.js")), false);
     assert.ok(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")));
