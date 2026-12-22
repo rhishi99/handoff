@@ -358,6 +358,9 @@
         "SKILL.md runs its helper scripts by ${CLAUDE_SKILL_DIR} (https://code.claude.com/docs/en/skills), quoted, and says agents without that variable use the folder that holds SKILL.md",
         "The session-length guard still allows the check-note command with the substituted absolute path for a plugin install and a copied install; tests cover both, including a path with spaces",
         "write-log.js run from a temp-dir install, both Claude Code and --agent, exits 0 and writes the log",
+        "Security: write-log.js never loads code from a path that can resolve inside an untrusted project; for --agent installs <project>/.agents/hooks/handoff-config.js is not executed. Bundle a trusted config module inside the skill, or require only a verified install or CLAUDE_PLUGIN_ROOT location",
+        "Security: project-config handoffDir and templatePath outside the project root are rejected and fall back to defaults, with the same config precedence as hooks/handoff-config.js, in every code path write-log.js can take",
+        "--agent temp-dir regression tests cover a planted .agents/hooks/handoff-config.js, an escaping handoffDir and an escaping templatePath",
         "node --test passes"
       ],
       "dependsOn": []
