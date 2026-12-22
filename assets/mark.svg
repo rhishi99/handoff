@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="handoff mark">
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#eef2f4" stroke="#ccd2d4" stroke-width="2"/>
-  <rect x="11" y="19" width="16" height="10" rx="5" fill="#15191b"/>
-  <rect x="37" y="35" width="16" height="10" rx="5" fill="#0f6a70"/>
-  <rect x="30.2" y="13" width="3.6" height="38" rx="1.8" fill="#72797b"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="handoff"><rect width="64" height="64" rx="12" fill="#2343c9"/><g transform="translate(6.4 6.4) scale(.8)"><path d="M12 6H24V58H12Z" fill="#f4f6fb"/><path d="M29 24H40Q52 24 52 37V58H40V39Q40 35 36 35H29Z" fill="#ffd23a"/></g></svg>

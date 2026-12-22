@@ -12,12 +12,13 @@
 
 <p align="center">
   <a href="https://github.com/rhishi99/handoff/actions/workflows/test.yml"><img src="https://github.com/rhishi99/handoff/actions/workflows/test.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/rhishi99/handoff/releases/latest"><img src="https://img.shields.io/github/v/release/rhishi99/handoff?color=0f6a70" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0f6a70" alt="MIT License"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D18-0f6a70" alt="Node.js >= 18"></a>
+  <a href="https://github.com/rhishi99/handoff/releases/latest"><img src="https://img.shields.io/github/v/release/rhishi99/handoff?color=2343c9" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2343c9" alt="MIT License"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D18-2343c9" alt="Node.js >= 18"></a>
 </p>
 
 <p align="center">
+  <a href="https://rhishi99.github.io/handoff/">Website</a> &#183;
   <a href="#quick-start">Quick Start</a> &#183;
   <a href="#how-it-works">How It Works</a> &#183;
   <a href="#configuration">Configuration</a> &#183;
