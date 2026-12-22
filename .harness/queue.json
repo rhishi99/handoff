@@ -339,6 +339,58 @@
       "dependsOn": [
         "h12-community"
       ]
+    },
+    {
+      "id": "h14-installed-skill",
+      "title": "Ship the whole skill to every install",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "A copied install gets every file of the skill, and the skill's helper commands work from the installed location. See docs/PLAN.md, section v0.1.1.",
+      "scope": [
+        "scripts/**",
+        "skills/**",
+        "hooks/**",
+        "tests/**"
+      ],
+      "touches": [],
+      "acceptance": [
+        "scripts/install.js (Claude Code target) copies all of skills/handoff, including references/ and scripts/; a test installs into a temp dir and checks every file; uninstall removes them",
+        "SKILL.md runs its helper scripts by ${CLAUDE_SKILL_DIR} (https://code.claude.com/docs/en/skills), quoted, and says agents without that variable use the folder that holds SKILL.md",
+        "The session-length guard still allows the check-note command with the substituted absolute path for a plugin install and a copied install; tests cover both, including a path with spaces",
+        "write-log.js run from a temp-dir install, both Claude Code and --agent, exits 0 and writes the log",
+        "node --test passes"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "h15-npm-package",
+      "title": "Publishable npm package @rhishi99/handoff",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Make the repo publishable to npm as @rhishi99/handoff 0.1.1. Do not publish. See docs/PLAN.md, section v0.1.1.",
+      "scope": [
+        "package.json",
+        ".claude-plugin/**",
+        "scripts/**",
+        "tests/**",
+        "README.md",
+        "docs/**",
+        "CHANGELOG.md"
+      ],
+      "touches": [],
+      "acceptance": [
+        "package.json: name @rhishi99/handoff, version 0.1.1 (plugin.json matches), no private field, bin handoff -> scripts/cli.js, files allow-list, publishConfig.access public, repository (https://docs.npmjs.com/cli/v11/configuring-npm/package-json)",
+        "scripts/cli.js: install, uninstall and doctor pass their flags to the existing scripts; --help exits 0; an unknown command exits 1",
+        "A test checks npm pack --dry-run --json: it lists everything install and doctor need and nothing under tests/, site/, .harness/, assets/ or .github/",
+        "A test unpacks the packed tarball into a temp dir and runs cli.js install --target <temp> then doctor, without touching the real home",
+        "README.md and docs/INSTALL.md document the npm install; every npx command pins the exact version (https://claude.com/docs/plugins/pre-submission-checklist)",
+        "README.md states what the hooks run and that nothing is sent over the network",
+        "No README or docs text puts a bundled image path in backticks or a code block",
+        "CHANGELOG.md has a 0.1.1 entry; node --test passes"
+      ],
+      "dependsOn": [
+        "h14-installed-skill"
+      ]
     }
   ]
 }
