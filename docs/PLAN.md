@@ -31,7 +31,7 @@ It is not releasable yet: the draft tests miss the defects below, found by probi
 - Plugin skill name is `/handoff:handoff`; copied skill is `/handoff`. Messages must name the right one.
 - Tests run with `node --test` (no glob). Zero dependencies.
 - v0.1.0 includes full configuration, doctor, skill quality and portability (H8-H13), by owner decision on 2026-12-19.
-- Claude does no work in this repo. Routes are in `AGENTS.md`; `policy.bannedRoutes` enforces them.
+- Since 2026-12-23 Claude does the work and the harness is not used. See `AGENTS.md`.
 
 ## Configuration and portability
 
@@ -64,7 +64,7 @@ Step 2 spends a little Claude quota because the plugin runs inside Claude Code. 
 
 ## Stop rules
 
-- A task that keeps failing review is parked. Finish the others, then report once. Never fall back to Claude.
+- A task that keeps failing review is parked. Finish the others, then report once.
 - Never weaken or delete a test to pass a gate.
 - Ask the owner only about publishing, or a change to a decision above.
 
@@ -79,3 +79,7 @@ Copilot and the rest, using `docs/DISTRIBUTION.md`.
 - The owner approves the listing icon before the first directory submission, because it cannot be changed later.
 - Icon approved by the owner on 2026-12-22.
 - `npm publish` and the directory submission happen only after the owner's approval. `npm login` is an owner step.
+
+## v0.2.0 - auto-save, stale notes, cost stats
+
+Current work. Tasks and design: `docs/plans/v0.2.0.md`.
