@@ -708,6 +708,7 @@ test("templatePath replaces the log template and missing files fall back to defa
     assert.equal(defaultTpl.source, "default");
     assert.match(defaultTpl.content, /### State/);
     assert.match(defaultTpl.content, /### Killed \/ abandoned/);
+    assert.match(defaultTpl.content, /### Failed attempts\n- none/);
 
     // Custom template inside project root
     const customRel = ".handoff/custom-log.md";

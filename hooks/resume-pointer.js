@@ -1,6 +1,84 @@
 "use strict";
 
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { loadConfig, resolveCurrentPointer, formatMessage } = require("../skills/handoff/scripts/handoff-config");
+
+const POSITION_RE = /branch\s+`([^`]+)`\s+at\s+`([0-9a-f]{7,40})`/i;
+const GIT_TIMEOUT_MS = 2000;
+
+function parseSavedPosition(filePath) {
+  let content;
+  try {
+    content = fs.readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+  const head = content.split(/\r?\n/).slice(0, 25).join("\n");
+  const match = head.match(POSITION_RE);
+  if (!match) return null;
+  const branch = match[1];
+  const sha = match[2];
+  if (/[\r\n]/.test(branch)) return null;
+  return { branch, sha };
+}
+
+function runGit(cwd, args) {
+  return spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    timeout: GIT_TIMEOUT_MS,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+}
+
+function getStaleWarning(ptr, config) {
+  const saved = parseSavedPosition(ptr.path);
+  if (!saved) return null;
+
+  const branchRes = runGit(config.projectRoot, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (branchRes.error || branchRes.status !== 0) return null;
+  const currentBranch = (branchRes.stdout || "").trim();
+  if (!currentBranch) return null;
+
+  const excludeRel = path.relative(config.projectRoot, config.handoffAbsDir).split(path.sep).join("/");
+  const revListArgs = ["rev-list", "--count", `${saved.sha}..HEAD`, "--", "."];
+  if (excludeRel && !excludeRel.startsWith("..") && !path.isAbsolute(excludeRel)) {
+    revListArgs.push(`:(exclude)${excludeRel}`);
+  }
+
+  const revListRes = runGit(config.projectRoot, revListArgs);
+  let commitCount = 0;
+  let unknownCommit = false;
+  if (!revListRes.error) {
+    if (revListRes.status === 0) {
+      const parsed = Number.parseInt((revListRes.stdout || "").trim(), 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        commitCount = parsed;
+      }
+    } else {
+      const existsRes = runGit(config.projectRoot, ["cat-file", "-e", `${saved.sha}^{commit}`]);
+      if (!existsRes.error && existsRes.status !== 0) {
+        unknownCommit = true;
+      }
+    }
+  }
+
+  const parts = [];
+  if (currentBranch !== saved.branch) {
+    parts.push(`saved on ${saved.branch}, now on ${currentBranch}`);
+  }
+  if (unknownCommit) {
+    parts.push("the saved commit is not in this repo");
+  } else if (commitCount > 0) {
+    parts.push(`${commitCount} ${commitCount === 1 ? "commit" : "commits"} since`);
+  }
+
+  if (parts.length === 0) return null;
+  return `Stale: ${parts.join(", ")}. Verify before relying on it.`;
+}
 
 let raw = "";
 process.stdin.on("error", () => process.exit(0));
@@ -39,6 +117,13 @@ process.stdin.on("end", () => {
       ? `run ${ptr.readHint} on it to read the Current block`
       : `read it to resume where the last session left off`;
     msg = `Handoff found: ${ptr.displayPath} — ${action}.`;
+  }
+
+  try {
+    const stale = getStaleWarning(ptr, config);
+    if (stale) msg = `${msg} ${stale}`;
+  } catch {
+    // Fail open: keep the pointer message without the stale warning.
   }
 
   console.log(JSON.stringify({

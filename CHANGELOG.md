@@ -7,6 +7,13 @@ All notable changes to this project are documented in this file.
 ### Added
 
 - Local `handoff stats` command (`scripts/stats.js`) to measure Claude Code sessions read-only with bucket breakdowns, `--since`, `--until`, `--split`, `--include-automated`, `--dir`, and `--json`, sending no data.
+- Required `Failed attempts` heading in handoff logs (between `Killed / abandoned` and `Decisions`) to record what was tried, why it failed, and what not to repeat.
+- Stale-note warning in `resume-pointer`: compares the note's ``branch `<name>` at `<short-sha>` `` position in the first 25 lines against the current git branch and commits since (excluding `<handoffDir>`), warning when the branch changed, commits were added, or the saved commit is missing from the repo.
+
+### Changed
+
+- `check-note.js` now requires `Failed attempts` in dated logs (between `Killed / abandoned` and `Decisions`). Custom templates configured with `templatePath` must include this heading to pass validation.
+- Obsidian layout template now records position as ``branch `<name>` at `<short-sha>` `` to match the default layout.
 
 ### Fixed
 

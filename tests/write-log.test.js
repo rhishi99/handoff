@@ -60,7 +60,13 @@ test("writes default log template when templatePath is unset and output passes c
     assert.match(content, /### Done this session/);
     assert.match(content, /### Open/);
     assert.match(content, /### Killed \/ abandoned/);
+    assert.match(content, /### Failed attempts\n- none/);
     assert.match(content, /### Decisions/);
+    assert.ok(
+      content.indexOf("### Killed / abandoned") < content.indexOf("### Failed attempts") &&
+        content.indexOf("### Failed attempts") < content.indexOf("### Decisions"),
+      "Failed attempts must appear between Killed / abandoned and Decisions"
+    );
     assert.match(content, /### Next/);
 
     const check = spawnSync(process.execPath, [CHECK_NOTE, logPath], { cwd: proj, encoding: "utf8" });
@@ -183,6 +189,7 @@ test("obsidian layout creates ## Current header, writes custom or default templa
     assert.match(defaultText, /^## Current\n/);
     assert.match(defaultText, /## 12:00\n/);
     assert.match(defaultText, /### Killed \/ abandoned/);
+    assert.match(defaultText, /### Failed attempts\n- none/);
 
     const check = spawnSync(process.execPath, [CHECK_NOTE, obsLog], { cwd: proj, encoding: "utf8" });
     assert.equal(check.status, 0, check.stderr);

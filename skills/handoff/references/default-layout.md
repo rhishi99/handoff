@@ -33,8 +33,9 @@ Required headings, in exact order:
 2. **Done this session** — exact file path + what changed.
 3. **Open** — unfinished work with paths, exact next edit, and what "done" looks like.
 4. **Killed / abandoned** — stopped mid-flight items and why (`none` if empty — never omit).
-5. **Decisions** — choices and reasoning so the next session does not relitigate them.
-6. **Next** — the single first action to take.
+5. **Failed attempts** — what was tried, why it failed, and what not to repeat (`none` if empty — never omit).
+6. **Decisions** — choices and reasoning so the next session does not relitigate them.
+7. **Next** — the single first action to take.
 
 Default template:
 
@@ -51,6 +52,9 @@ Default template:
 -
 
 ### Killed / abandoned
+- none
+
+### Failed attempts
 - none
 
 ### Decisions

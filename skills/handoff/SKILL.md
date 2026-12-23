@@ -26,6 +26,7 @@ Inspect everything that could still be running or half-done:
 - **Transient work (finish or stop):** active subagents, one-off background shell jobs, half-written files (save or discard), and stale lock/PID files created by this session.
 - **Intentional long-running daemons (record explicitly):** dev servers, watchers, or detached processes the user wants kept alive. Record each daemon's PID/identifier, log path, and stop command — never leave them undocumented.
 - **Killed / abandoned work:** anything stopped mid-flight must be recorded under `Killed / abandoned` with the reason — never silently dropped.
+- **Failed attempts:** record what was tried, why it failed, and what not to repeat under `Failed attempts` (`none` if empty).
 
 Do not proceed to Step 2 until transient work is clean.
 
@@ -51,6 +52,7 @@ Read only the reference matching the resolved layout:
 Writing rules (both layouts):
 
 - Zero-context reader: never use "as discussed", "the file we edited", or ambiguous pronouns — name exact file paths.
+- Record the repo position in the top summary as ``branch `<name>` at `<short-sha>` `` (each value in backticks) so stale notes can be detected on resume.
 - Use absolute ISO dates (`YYYY-MM-DD`), never relative dates like "today" or "yesterday".
 - Link to code, commits, or existing docs instead of restating them.
 - Never write secrets, private keys, or API tokens into handoff notes.

@@ -34,6 +34,9 @@ function validLogBody(heading = "###") {
     `${heading} Killed / abandoned`,
     "- none",
     "",
+    `${heading} Failed attempts`,
+    "- none",
+    "",
     `${heading} Decisions`,
     "- Keep SKILL.md under 120 lines.",
     "",
@@ -141,6 +144,8 @@ test("fails on reordered log heading", () => {
       "- ok",
       "### Killed / abandoned",
       "- none",
+      "### Failed attempts",
+      "- none",
       "### Next",
       "- ok",
     ].join("\n");
@@ -247,6 +252,63 @@ test("exits non-zero when no files or missing file passed", () => {
     const missing = runChecker([".handoff/does-not-exist.md"], dir);
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /does-not-exist\.md/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fails when Failed attempts heading is missing (e.g. old custom template)", () => {
+  const dir = makeTmp();
+  try {
+    const body = [
+      "## 10:00",
+      "### State",
+      "- ok",
+      "### Done this session",
+      "- ok",
+      "### Open",
+      "- ok",
+      "### Killed / abandoned",
+      "- none",
+      "### Decisions",
+      "- ok",
+      "### Next",
+      "- ok",
+    ].join("\n");
+    writeRel(dir, ".handoff/logs/2026-12-19.md", body + "\n");
+    const r = runChecker([".handoff/logs/2026-12-19.md"], dir);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Missing required log heading: "Failed attempts"/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fails when Failed attempts heading is out of order", () => {
+  const dir = makeTmp();
+  try {
+    const body = [
+      "## 10:00",
+      "### State",
+      "- ok",
+      "### Done this session",
+      "- ok",
+      "### Open",
+      "- ok",
+      "### Killed / abandoned",
+      "- none",
+      "### Decisions",
+      "- ok",
+      "### Failed attempts",
+      "- none",
+      "### Next",
+      "- ok",
+    ].join("\n");
+    writeRel(dir, ".handoff/logs/2026-12-19.md", body + "\n");
+    const r = runChecker([".handoff/logs/2026-12-19.md"], dir);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /2026-12-19\.md:12:/);
+    assert.match(r.stderr, /out of order.*"Failed attempts"/i);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

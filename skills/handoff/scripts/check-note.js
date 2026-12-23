@@ -11,6 +11,7 @@ const REQUIRED_LOG_HEADINGS = Object.freeze([
   "Done this session",
   "Open",
   "Killed / abandoned",
+  "Failed attempts",
   "Decisions",
   "Next",
 ]);
