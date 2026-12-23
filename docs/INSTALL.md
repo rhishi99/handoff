@@ -11,14 +11,14 @@ Copies `skills/handoff/` and `hooks/` and merges hook entries into `settings.jso
 Using npm (recommended):
 
 ```bash
-npx @rhishi99/handoff@0.1.1 install                  # global install into ~/.claude/
-npx @rhishi99/handoff@0.1.1 install --project        # project-local install into .claude/
-npx @rhishi99/handoff@0.1.1 install --target <dir>   # custom Claude config directory
-npx @rhishi99/handoff@0.1.1 install --no-resume      # omit the SessionStart resume-pointer hook
-npx @rhishi99/handoff@0.1.1 install --dry-run        # preview changes without writing
+npx @rhishi99/handoff@0.1.2 install                  # global install into ~/.claude/
+npx @rhishi99/handoff@0.1.2 install --project        # project-local install into .claude/
+npx @rhishi99/handoff@0.1.2 install --target <dir>   # custom Claude config directory
+npx @rhishi99/handoff@0.1.2 install --no-resume      # omit the SessionStart resume-pointer hook
+npx @rhishi99/handoff@0.1.2 install --dry-run        # preview changes without writing
 ```
 
-Or install globally with `npm install -g @rhishi99/handoff@0.1.1` and run `handoff install` (or run `node scripts/install.js` from a clone of this repo).
+Or install globally with `npm install -g @rhishi99/handoff@0.1.2` and run `handoff install` (or run `node scripts/install.js` from a clone of this repo).
 
 ## Option 2: Claude Code plugin
 
@@ -38,9 +38,9 @@ Copy `skills/handoff/` and `hooks/` into `~/.claude/` and merge the hook entries
 Run read-only diagnostics on your Node version, effective configuration, hook installation, and handoff directory permissions:
 
 ```bash
-npx @rhishi99/handoff@0.1.1 doctor                  # human-readable report
-npx @rhishi99/handoff@0.1.1 doctor --json           # machine-readable JSON output
-npx @rhishi99/handoff@0.1.1 doctor --project <dir>  # check a specific project directory
+npx @rhishi99/handoff@0.1.2 doctor                  # human-readable report
+npx @rhishi99/handoff@0.1.2 doctor --json           # machine-readable JSON output
+npx @rhishi99/handoff@0.1.2 doctor --project <dir>  # check a specific project directory
 ```
 
 (Or `node scripts/doctor.js` from a repo clone.) `doctor` exits `0` when healthy and `1` when it finds a problem, with a fix hint for each issue.
@@ -49,13 +49,13 @@ npx @rhishi99/handoff@0.1.1 doctor --project <dir>  # check a specific project d
 
 - **Copied / installer install (Claude Code):**
   ```bash
-  npx @rhishi99/handoff@0.1.1 uninstall
-  npx @rhishi99/handoff@0.1.1 uninstall --project
-  npx @rhishi99/handoff@0.1.1 uninstall --target <dir>
+  npx @rhishi99/handoff@0.1.2 uninstall
+  npx @rhishi99/handoff@0.1.2 uninstall --project
+  npx @rhishi99/handoff@0.1.2 uninstall --target <dir>
   ```
 - **Agent-only skill install:**
   ```bash
-  npx @rhishi99/handoff@0.1.1 install --agent <name> --uninstall
+  npx @rhishi99/handoff@0.1.2 install --agent <name> --uninstall
   ```
 - **Claude Code plugin:**
   ```bash

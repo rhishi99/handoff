@@ -76,9 +76,9 @@ Choose **one** install method at a time (copied install or plugin, never both to
 
 1. **Install via npm (or from a clone of this repo):**
    ```bash
-   npx @rhishi99/handoff@0.1.1 install
+   npx @rhishi99/handoff@0.1.2 install
    ```
-   Or install the CLI globally with `npm install -g @rhishi99/handoff@0.1.1` and run `handoff install`, or from a clone: `node scripts/install.js`.
+   Or install the CLI globally with `npm install -g @rhishi99/handoff@0.1.2` and run `handoff install`, or from a clone: `node scripts/install.js`.
    Or install directly as a Claude Code plugin (exposes `/handoff:handoff`):
    ```bash
    claude plugin marketplace add rhishi99/handoff
@@ -86,7 +86,7 @@ Choose **one** install method at a time (copied install or plugin, never both to
    ```
 2. **Verify your setup:**
    ```bash
-   npx @rhishi99/handoff@0.1.1 doctor
+   npx @rhishi99/handoff@0.1.2 doctor
    ```
    (Or `node scripts/doctor.js` from a repo clone.)
 3. **Checkpoint when reminded:** run `/handoff` (or `/handoff:handoff` for plugin installs) when a session reaches your warn or wrap threshold, then open a fresh session.

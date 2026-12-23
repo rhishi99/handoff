@@ -712,3 +712,106 @@ test("block gate allows check-note.js with substituted absolute path for plugin 
     )
   );
 });
+
+test("block gate allows check-note.js via symlinked --project install path", () => {
+  const s = makeSession(160000);
+  const installScript = path.resolve(__dirname, "..", "scripts", "install.js");
+  const projInstall = spawnSync(process.execPath, [installScript, "--project"], {
+    encoding: "utf8",
+    cwd: s.proj,
+  });
+  assert.equal(projInstall.status, 0, projInstall.stderr);
+
+  const projLink = path.join(tmpRoot, `proj-link-${seq}`);
+  fs.symlinkSync(s.proj, projLink, "junction");
+
+  const projHook = path.join(s.proj, ".claude", "hooks", "session-length-guard.js");
+  const symlinkChecker = path.join(projLink, ".claude", "skills", "handoff", "scripts", "check-note.js");
+  assert.ok(fs.existsSync(symlinkChecker), "symlinked checker must exist");
+
+  const res = spawnSync(process.execPath, [projHook], {
+    input: JSON.stringify({
+      session_id: "symlink-project-install",
+      transcript_path: s.transcript,
+      cwd: s.proj,
+      hook_event_name: "PreToolUse",
+      ...bash(`node "${symlinkChecker}" ".handoff/CURRENT.md"`),
+    }),
+    encoding: "utf8",
+    cwd: s.proj,
+    env: {
+      ...process.env,
+      CLAUDE_CONFIG_DIR: path.join(tmpRoot, `nonexistent-cfg-${seq}`),
+      CLAUDE_PROJECT_DIR: s.proj,
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "", "block mode must allow check-note.js reached via directory symlink");
+});
+
+test("block gate denies symlinked outside check-note.js, symlinked scripts dir escaping root, and <projectRoot>/skills/handoff/scripts/check-note.js", () => {
+  const s = makeSession(160000);
+  const installScript = path.resolve(__dirname, "..", "scripts", "install.js");
+  const projInstall = spawnSync(process.execPath, [installScript, "--project"], {
+    encoding: "utf8",
+    cwd: s.proj,
+  });
+  assert.equal(projInstall.status, 0, projInstall.stderr);
+
+  const projHook = path.join(s.proj, ".claude", "hooks", "session-length-guard.js");
+  const runProjHook = (command) => {
+    const res = spawnSync(process.execPath, [projHook], {
+      input: JSON.stringify({
+        session_id: "symlink-deny-cases",
+        transcript_path: s.transcript,
+        cwd: s.proj,
+        hook_event_name: "PreToolUse",
+        ...bash(command),
+      }),
+      encoding: "utf8",
+      cwd: s.proj,
+      env: {
+        ...process.env,
+        CLAUDE_CONFIG_DIR: path.join(tmpRoot, `nonexistent-cfg-deny-${seq}`),
+        CLAUDE_PROJECT_DIR: s.proj,
+      },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout);
+  };
+
+  // 1. check-note.js outside every allowed root reached through a symlink
+  const outsideDir = path.join(tmpRoot, `outside-dir-${seq}`);
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, "check-note.js"), "process.exit(0);\n", "utf8");
+  const outsideLink = path.join(tmpRoot, `outside-link-${seq}`);
+  fs.symlinkSync(outsideDir, outsideLink, "junction");
+  assert.ok(
+    denied(runProjHook(`node "${path.join(outsideLink, "check-note.js")}" ".handoff/CURRENT.md"`)),
+    "must deny check-note.js outside allowed roots reached via symlink"
+  );
+
+  // 2. allowed-root check-note.js path whose scripts directory is a link to a folder outside that root
+  const escapeRoot = path.join(tmpRoot, `escape-root-${seq}`);
+  fs.mkdirSync(path.join(escapeRoot, "skills", "handoff"), { recursive: true });
+  fs.symlinkSync(outsideDir, path.join(escapeRoot, "skills", "handoff", "scripts"), "junction");
+  assert.ok(
+    denied(
+      s.run(
+        "PreToolUse",
+        bash(`node "${path.join(escapeRoot, "skills", "handoff", "scripts", "check-note.js")}" ".handoff/CURRENT.md"`),
+        { CLAUDE_PLUGIN_ROOT: escapeRoot }
+      )
+    ),
+    "must deny allowed-root check-note.js when scripts dir symlinks outside that root"
+  );
+
+  // 3. <projectRoot>/skills/handoff/scripts/check-note.js
+  const projRootChecker = path.join(s.proj, "skills", "handoff", "scripts", "check-note.js");
+  fs.mkdirSync(path.dirname(projRootChecker), { recursive: true });
+  fs.writeFileSync(projRootChecker, "process.exit(0);\n", "utf8");
+  assert.ok(
+    denied(runProjHook(`node "${projRootChecker}" ".handoff/CURRENT.md"`)),
+    "must deny <projectRoot>/skills/handoff/scripts/check-note.js"
+  );
+});

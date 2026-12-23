@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.1.2] - 2026-12-23
+
+### Fixed
+
+- Block mode refused the note checker when the install path contained a symlink, as on macOS temp folders.
+
 ## [0.1.1] - 2026-12-22
 
 ### Added

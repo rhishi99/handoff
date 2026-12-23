@@ -306,11 +306,11 @@ test("README.md links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md and every 
   assert.ok(scriptCount >= 3, "expected README.md to reference at least 3 scripts/ paths");
 });
 
-test("package.json is configured for public npm publishing as @rhishi99/handoff 0.1.1", () => {
+test("package.json is configured for public npm publishing as @rhishi99/handoff 0.1.2", () => {
   const pkg = readJson("package.json");
 
   assert.equal(pkg.name, "@rhishi99/handoff");
-  assert.equal(pkg.version, "0.1.1");
+  assert.equal(pkg.version, "0.1.2");
   assert.equal(Object.prototype.hasOwnProperty.call(pkg, "private"), false, "package.json must not have private");
   assert.deepEqual(pkg.bin, { handoff: "scripts/cli.js" });
   assert.ok(Array.isArray(pkg.files) && pkg.files.length > 0, "package.json must define files allow-list");
@@ -387,8 +387,9 @@ test("no README or docs text puts a bundled image path in backticks or a code bl
   }
 });
 
-test("CHANGELOG.md has a 0.1.1 entry", () => {
+test("CHANGELOG.md has a 0.1.2 entry", () => {
   const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
+  assert.match(content, /^##\s+\[?0\.1\.2\]?/m, "CHANGELOG.md must have a 0.1.2 entry");
   assert.match(content, /^##\s+\[?0\.1\.1\]?/m, "CHANGELOG.md must have a 0.1.1 entry");
   assert.match(content, /^##\s+\[?0\.1\.0\]?/m, "CHANGELOG.md must have a 0.1.0 entry");
   assert.doesNotMatch(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must not keep old Unreleased heading");

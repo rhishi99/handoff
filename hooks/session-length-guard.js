@@ -391,8 +391,7 @@ function hasAnyShellOperator(raw) {
   return quote !== null;
 }
 
-function getAllowedCheckNotePaths() {
-  const rel = path.join("skills", "handoff", "scripts", "check-note.js");
+function getAllowedCheckNoteRoots() {
   const roots = [
     path.resolve(__dirname, ".."),
   ];
@@ -406,7 +405,7 @@ function getAllowedCheckNotePaths() {
     : "";
   roots.push(cfgDir ? path.resolve(cfgDir) : path.join(os.homedir(), ".claude"));
 
-  return roots.map((root) => path.resolve(root, rel));
+  return roots;
 }
 
 function isAllowedCheckNoteScript(scriptArg, config) {
@@ -417,21 +416,28 @@ function isAllowedCheckNoteScript(scriptArg, config) {
   const rel = path.join("skills", "handoff", "scripts", "check-note.js");
   const candidate = path.resolve(config.projectRoot, scriptArg);
   const candidateNorm = normCase(candidate);
-  const allowed = getAllowedCheckNotePaths(config);
-  const match = allowed.find((p) => normCase(p) === candidateNorm);
-  if (!match) return false;
+  const roots = getAllowedCheckNoteRoots();
 
   try {
     if (fs.existsSync(candidate)) {
       const real = normCase(fs.realpathSync(candidate));
-      const rootDir = path.resolve(match, "..", "..", "..", "..");
-      const expectedReal = normCase(path.join(fs.realpathSync(rootDir), rel));
-      return real === expectedReal;
+      for (const root of roots) {
+        let rootReal;
+        try {
+          rootReal = fs.realpathSync(root);
+        } catch {
+          continue;
+        }
+        const expectedReal = normCase(path.join(rootReal, rel));
+        if (real === expectedReal) return true;
+      }
+      return false;
     }
   } catch {
     return false;
   }
-  return true;
+
+  return roots.some((root) => normCase(path.resolve(root, rel)) === candidateNorm);
 }
 
 function isAllowedCheckNoteCommand(rawCommand, config) {
