@@ -8,13 +8,11 @@ here="$(cd "$(dirname "$0")" && pwd)"
 wt="$(cd "${1:?worktree path needed}" && pwd)" || exit 2; shift
 state="$here/../state/chain"; mkdir -p "$state"; state="$(cd "$state" && pwd)"
 steps=("$@"); [ ${#steps[@]} -gt 0 ] || steps=(00-docs 01-doctor 02-notes 03-autosave 04-stats 05-readme)
-agy_run="${AGY_RUN:-$HOME/.claude/bin/agy-run.sh}"
 max_tries=3; step_limit=5400; review_limit=1800
 
 # Blocks for this process tree only. --no-server below keeps agy tools inside it.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=disabled://no-push
 export npm_config_registry=http://127.0.0.1:9 GH_TOKEN=blocked GH_CONFIG_DIR="$state/no-gh"
-export AGY_AUTO_SWAP=1
 
 say() { echo "[$(date '+%F %T')] $*" | tee -a "$state/chain.log"; }
 g() { git -C "$wt" "$@"; }
@@ -24,15 +22,30 @@ case "$branch" in agy/*) ;; *) say "refusing: worktree must be on an agy/* branc
 [ -z "$(g status --porcelain)" ] || { say "refusing: worktree is not clean"; exit 2; }
 main_before="$(main_sha)"
 
-# Choose a model with quota. Waits up to 8 hours for a reset.
+# One-word call, made the same way as the real calls. An open stdin or a shared server can hang agy after it answers.
+smoke() { # <model>; 0 = usable, 1 = quota or account error, 2 = other failure
+  local out rc
+  out="$(cd "$wt" && timeout -k 10 120 agy --no-server -p 'Reply with the single word OK.' --model "$1" </dev/null 2>&1)"; rc=$?
+  echo "[$(date '+%F %T')] $1 rc=$rc $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)" >>"$state/smoke.log"
+  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q OK; then return 0; fi
+  if printf '%s' "$out" | grep -qiE '429|quota|credit|exhaust|eligib|rate.?limit'; then return 1; fi
+  return 2
+}
+
+# Choose a usable model, changing account on quota errors. Waits up to 8 hours for a reset.
 model=""
 pick_model() {
-  local i m
+  local i m n rc
   for i in $(seq 1 16); do
     for m in "$@"; do
-      if AGY_RUN_SMOKE_ONLY=1 bash "$agy_run" smoke "$wt" "$m" smoke >>"$state/smoke.log" 2>&1; then model="$m"; return 0; fi
+      for n in 1 2 3; do
+        smoke "$m"; rc=$?
+        [ $rc -eq 0 ] && { model="$m"; return 0; }
+        [ $rc -eq 1 ] || break
+        timeout 60 agy-swap next --family gemini </dev/null >>"$state/smoke.log" 2>&1 || break
+      done
     done
-    say "no quota on any account, waiting 30 minutes ($i/16)"; sleep 1800
+    say "no usable model (see smoke.log), waiting 30 minutes ($i/16)"; sleep 1800
   done
   return 1
 }
@@ -85,7 +98,7 @@ for step in "${steps[@]}"; do
   ok=0; feedback=""; reviewed=0; good_tree=""; good_pass=""
   for try in $(seq 1 $max_tries); do
     pick_model gemini-helium-high gemini-4-hydrogen-high || {
-      say "stop: no quota after 8 hours"; echo "| $step | not finished: no quota | - | - |" >>"$report"; exit 4; }
+      say "stop: no usable model after 8 hours"; echo "| $step | not finished: no usable model | - | - |" >>"$report"; exit 4; }
     say "$step try $try on $model"
     ask "$state/$step.try$try.log" $step_limit "$rules
 
