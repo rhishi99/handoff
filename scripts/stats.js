@@ -6,8 +6,60 @@ const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
 
+const OVER_100K_THRESHOLD = 100000;
 const OVER_150K_THRESHOLD = 150000;
+const PER_MILLION = 1000000;
 const SPLIT_NOTE = "A before/after difference is not proof of cause.";
+
+// USD per million tokens, read 2026-12-23 from https://platform.claude.com/docs/en/about-claude/pricing
+const PRICING_DATE = "2026-12-23";
+const PRICING_URL = "https://platform.claude.com/docs/en/about-claude/pricing";
+
+const MODEL_PRICES = new Map([
+  ["claude-fable-5-2", { input: 8, cacheWrite5m: 10, cacheWrite1h: 16, cacheRead: 0.2 }],
+  ["claude-fable-5-1", { input: 10, cacheWrite5m: 12.5, cacheWrite1h: 20, cacheRead: 0.25 }],
+  ["claude-fable-5", { input: 10, cacheWrite5m: 12.5, cacheWrite1h: 20, cacheRead: 1 }],
+  ["claude-opus-5-6", { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2 }],
+  ["claude-opus-5-5", { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2 }],
+  ["claude-opus-5", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+  ["claude-opus-4-8", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+  ["claude-opus-4-7", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+  ["claude-opus-4-6", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+  ["claude-opus-4-5", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+  ["claude-sonnet-5-6", { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1 }],
+  ["claude-sonnet-5-5", { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1 }],
+  ["claude-sonnet-5", { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.2 }],
+  ["claude-sonnet-4-6", { input: 3, cacheWrite5m: 3.75, cacheWrite1h: 6, cacheRead: 0.3 }],
+  ["claude-sonnet-4-5", { input: 3, cacheWrite5m: 3.75, cacheWrite1h: 6, cacheRead: 0.3 }],
+  ["claude-haiku-4-5", { input: 1, cacheWrite5m: 1.25, cacheWrite1h: 2, cacheRead: 0.1 }],
+]);
+
+const HAIKU_5_5_LOW = { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01 };
+const HAIKU_5_5_HIGH = { input: 0.5, cacheWrite5m: 0.625, cacheWrite1h: 1, cacheRead: 0.05 };
+
+function getModelRates(model, promptTokens = 0) {
+  if (typeof model !== "string") return null;
+  const trimmed = model.trim().toLowerCase();
+  if (!trimmed) return null;
+  const baseId = trimmed.replace(/-\d{8}$/, "");
+  if (baseId === "claude-haiku-5-5") {
+    return promptTokens > OVER_100K_THRESHOLD ? { ...HAIKU_5_5_HIGH } : { ...HAIKU_5_5_LOW };
+  }
+  const rates = MODEL_PRICES.get(baseId);
+  return rates ? { ...rates } : null;
+}
+
+function stepCostUsd(step) {
+  const rates = getModelRates(step.model, step.context);
+  if (!rates) return null;
+  return (
+    (step.input * rates.input +
+      step.cacheWrite5m * rates.cacheWrite5m +
+      step.cacheWrite1h * rates.cacheWrite1h +
+      step.cacheRead * rates.cacheRead) /
+    PER_MILLION
+  );
+}
 
 const BUCKET_DEFS = [
   { label: "0-50k", min: 0, max: 50000 },
@@ -179,14 +231,6 @@ function positiveFinite(value) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-function contextTokens(usage) {
-  return (
-    positiveFinite(usage.input_tokens) +
-    positiveFinite(usage.cache_read_input_tokens) +
-    positiveFinite(usage.cache_creation_input_tokens)
-  );
-}
-
 function bucketIndex(context) {
   if (context <= 50000) return 0;
   if (context <= 100000) return 1;
@@ -204,19 +248,91 @@ function medianOfSorted(sorted) {
   return (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+function extractStep(msg) {
+  const usage = msg.usage;
+  const input = positiveFinite(usage.input_tokens);
+  const cacheRead = positiveFinite(usage.cache_read_input_tokens);
+  const cacheCreateTotal = positiveFinite(usage.cache_creation_input_tokens);
+  const cc =
+    usage.cache_creation &&
+    typeof usage.cache_creation === "object" &&
+    !Array.isArray(usage.cache_creation)
+      ? usage.cache_creation
+      : null;
+
+  const has5m =
+    cc !== null &&
+    Object.prototype.hasOwnProperty.call(cc, "ephemeral_5m_input_tokens") &&
+    cc.ephemeral_5m_input_tokens !== undefined &&
+    cc.ephemeral_5m_input_tokens !== null;
+  const has1h =
+    cc !== null &&
+    Object.prototype.hasOwnProperty.call(cc, "ephemeral_1h_input_tokens") &&
+    cc.ephemeral_1h_input_tokens !== undefined &&
+    cc.ephemeral_1h_input_tokens !== null;
+
+  let cacheWrite5m = 0;
+  let cacheWrite1h = 0;
+  if (has5m || has1h) {
+    cacheWrite5m = positiveFinite(cc.ephemeral_5m_input_tokens);
+    cacheWrite1h = positiveFinite(cc.ephemeral_1h_input_tokens);
+    const remainder = cacheCreateTotal - (cacheWrite5m + cacheWrite1h);
+    if (remainder > 0) {
+      cacheWrite5m += remainder;
+    }
+  } else {
+    cacheWrite5m = cacheCreateTotal;
+  }
+
+  const context = input + cacheRead + Math.max(cacheCreateTotal, cacheWrite5m + cacheWrite1h);
+  const model =
+    typeof msg.model === "string" && msg.model.trim().length > 0
+      ? msg.model.trim()
+      : null;
+
+  return {
+    msgId: typeof msg.id === "string" && msg.id.length > 0 ? msg.id : null,
+    context,
+    model,
+    input,
+    cacheRead,
+    cacheWrite5m,
+    cacheWrite1h,
+  };
+}
+
 function summarizeSessions(sessions) {
   const bucketCounts = BUCKET_DEFS.map(() => 0);
   const bucketSums = BUCKET_DEFS.map(() => 0);
+  const bucketCosts = BUCKET_DEFS.map(() => 0);
+  const bucketUnpriced = BUCKET_DEFS.map(() => 0);
   const peaks = [];
   let totalSteps = 0;
   let totalInputTokens = 0;
+  let totalCostUsd = 0;
+  let stepsWithoutPrice = 0;
+  let tokensOver100k = 0;
+  let costOver100kLowerBound = 0;
   let stepsOver150k = 0;
   let sessionsOver150k = 0;
 
   for (const session of sessions) {
-    if (session.contexts.length === 0) continue;
+    const steps = Array.isArray(session.steps)
+      ? session.steps
+      : Array.isArray(session.contexts)
+        ? session.contexts.map((ctx) => ({
+            context: ctx,
+            model: null,
+            input: ctx,
+            cacheRead: 0,
+            cacheWrite5m: 0,
+            cacheWrite1h: 0,
+          }))
+        : [];
+    if (steps.length === 0) continue;
     let peak = 0;
-    for (const ctx of session.contexts) {
+    for (const step of steps) {
+      const ctx = step.context;
       totalSteps += 1;
       totalInputTokens += ctx;
       if (ctx > peak) peak = ctx;
@@ -224,6 +340,27 @@ function summarizeSessions(sessions) {
       const bi = bucketIndex(ctx);
       bucketCounts[bi] += 1;
       bucketSums[bi] += ctx;
+
+      const over100k = ctx > OVER_100K_THRESHOLD ? ctx - OVER_100K_THRESHOLD : 0;
+      tokensOver100k += over100k;
+
+      const rates = getModelRates(step.model, ctx);
+      if (rates === null) {
+        stepsWithoutPrice += 1;
+        bucketUnpriced[bi] += 1;
+      } else {
+        const cost =
+          (step.input * rates.input +
+            step.cacheWrite5m * rates.cacheWrite5m +
+            step.cacheWrite1h * rates.cacheWrite1h +
+            step.cacheRead * rates.cacheRead) /
+          PER_MILLION;
+        totalCostUsd += cost;
+        bucketCosts[bi] += cost;
+        if (over100k > 0) {
+          costOver100kLowerBound += (over100k * rates.cacheRead) / PER_MILLION;
+        }
+      }
     }
     peaks.push(peak);
     if (peak > OVER_150K_THRESHOLD) sessionsOver150k += 1;
@@ -236,6 +373,18 @@ function summarizeSessions(sessions) {
     sessions: sessionCount,
     steps: totalSteps,
     inputTokens: totalInputTokens,
+    costUsd: totalCostUsd,
+    stepsWithoutPrice,
+    tokensOver100k: {
+      tokens: tokensOver100k,
+      share: totalInputTokens > 0 ? tokensOver100k / totalInputTokens : 0,
+      costUsdLowerBound: costOver100kLowerBound,
+    },
+    pricing: {
+      date: PRICING_DATE,
+      url: PRICING_URL,
+      basis: "input only, API list prices",
+    },
     medianPeakContext: medianOfSorted(peaks),
     meanContextPerStep: totalSteps > 0 ? totalInputTokens / totalSteps : 0,
     stepsOver150k: {
@@ -252,6 +401,10 @@ function summarizeSessions(sessions) {
       max: def.max,
       steps: bucketCounts[i],
       meanInputTokens: bucketCounts[i] > 0 ? bucketSums[i] / bucketCounts[i] : null,
+      inputTokens: bucketSums[i],
+      tokenShare: totalInputTokens > 0 ? bucketSums[i] / totalInputTokens : 0,
+      costUsd: bucketCosts[i],
+      stepsWithoutPrice: bucketUnpriced[i],
     })),
   };
 }
@@ -345,9 +498,7 @@ function streamTranscriptFile(filePath, fileIndex, sessionsMap) {
         typeof usage === "object" &&
         !Array.isArray(usage)
       ) {
-        const msgId =
-          typeof msg.id === "string" && msg.id.length > 0 ? msg.id : null;
-        session.steps.push({ msgId, context: contextTokens(usage) });
+        session.steps.push(extractStep(msg));
       }
     });
 
@@ -407,18 +558,18 @@ async function collectStats(opts = {}, env = process.env) {
   const dedupedSessions = [];
 
   for (const session of candidateSessions) {
-    const contexts = [];
+    const steps = [];
     for (const step of session.steps) {
       if (step.msgId !== null) {
         if (seenMsgIds.has(step.msgId)) continue;
         seenMsgIds.add(step.msgId);
       }
-      contexts.push(step.context);
+      steps.push(step);
     }
-    if (contexts.length > 0) {
+    if (steps.length > 0) {
       dedupedSessions.push({
         startDate: session.startDate,
-        contexts,
+        steps,
       });
     }
   }
@@ -461,31 +612,56 @@ function fmtMean(val) {
   return val === null ? "-" : fmtInt(val);
 }
 
+function fmtUsd(val) {
+  if (val === 0) return "$0.00";
+  if (val > 0 && val < 0.0001) return "<$0.0001";
+  if (val > 0 && val < 0.01) return `$${val.toFixed(4)}`;
+  return `$${val.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 function formatTextReport(data) {
   if (data.message && data.sessions === 0) {
     return data.message;
   }
 
+  const allUnpriced = data.steps > 0 && data.stepsWithoutPrice === data.steps;
+  const over100kUnpriced =
+    data.tokensOver100k.tokens > 0 && data.tokensOver100k.costUsdLowerBound === 0;
+  const costDisplay = allUnpriced ? "-" : fmtUsd(data.costUsd);
+  const over100kCostDisplay = over100kUnpriced
+    ? "-"
+    : fmtUsd(data.tokensOver100k.costUsdLowerBound);
+
   const lines = [
     "Session stats (local only, nothing sent)",
     "",
-    `Sessions:             ${fmtInt(data.sessions)}`,
-    `Steps:                ${fmtInt(data.steps)}`,
-    `Input tokens:         ${fmtInt(data.inputTokens)}`,
-    `Median peak context:  ${fmtInt(data.medianPeakContext)}`,
-    `Mean context/step:    ${fmtInt(data.meanContextPerStep)}`,
-    `Steps over 150k:      ${fmtPct(data.stepsOver150k.share)} (${fmtInt(data.stepsOver150k.count)})`,
-    `Sessions over 150k:   ${fmtPct(data.sessionsOver150k.share)} (${fmtInt(data.sessionsOver150k.count)})`,
+    `Sessions:              ${fmtInt(data.sessions)}`,
+    `Steps:                 ${fmtInt(data.steps)}`,
+    `Input tokens:          ${fmtInt(data.inputTokens)}`,
+    `Est. input cost:       ${costDisplay} (input only, API list prices)`,
+    `Steps without a price: ${fmtInt(data.stepsWithoutPrice)}`,
+    `Median peak context:   ${fmtInt(data.medianPeakContext)}`,
+    `Mean context/step:     ${fmtInt(data.meanContextPerStep)}`,
+    `Tokens over 100k:      ${fmtPct(data.tokensOver100k.share)} (${fmtInt(data.tokensOver100k.tokens)})`,
+    `  Cost at cache-read:  ${over100kCostDisplay} (lower bound; some were cache writes)`,
+    `Steps over 150k:       ${fmtPct(data.stepsOver150k.share)} (${fmtInt(data.stepsOver150k.count)})`,
+    `Sessions over 150k:    ${fmtPct(data.sessionsOver150k.share)} (${fmtInt(data.sessionsOver150k.count)})`,
     "",
-    "Context size   Steps      Mean input tokens/step",
-    "-------------  ---------  ----------------------",
+    "Context size   Steps      Mean input tokens/step  Share of tokens    Est. cost",
+    "-------------  ---------  ----------------------  ---------------  -----------",
   ];
 
   for (const bucket of data.buckets) {
     const label = bucket.label.padEnd(13);
     const steps = fmtInt(bucket.steps).padStart(9);
     const mean = fmtMean(bucket.meanInputTokens).padStart(22);
-    lines.push(`${label}  ${steps}  ${mean}`);
+    const share = (bucket.steps > 0 ? fmtPct(bucket.tokenShare) : "-").padStart(15);
+    const hasPriced = bucket.steps > (bucket.stepsWithoutPrice || 0);
+    const cost = (hasPriced ? fmtUsd(bucket.costUsd) : "-").padStart(11);
+    lines.push(`${label}  ${steps}  ${mean}  ${share}  ${cost}`);
   }
 
   if (data.split) {
@@ -513,6 +689,11 @@ function formatTextReport(data) {
         from.sessions > 0 ? fmtInt(from.medianPeakContext) : "-"
       ),
       row(
+        "Token share over 100k",
+        before.steps > 0 ? fmtPct(before.tokensOver100k.share) : "-",
+        from.steps > 0 ? fmtPct(from.tokensOver100k.share) : "-"
+      ),
+      row(
         "Steps over 150k",
         before.steps > 0 ? fmtPct(before.stepsOver150k.share) : "-",
         from.steps > 0 ? fmtPct(from.stepsOver150k.share) : "-"
@@ -526,6 +707,11 @@ function formatTextReport(data) {
       `Note: ${note}`
     );
   }
+
+  lines.push(
+    "",
+    `Cost note: Input only, at API list prices (read ${PRICING_DATE} from ${PRICING_URL}). Subscription users do not pay per token.`
+  );
 
   return lines.join("\n");
 }
@@ -558,12 +744,17 @@ if (require.main === module) {
 
 module.exports = {
   BUCKET_DEFS,
+  OVER_100K_THRESHOLD,
   OVER_150K_THRESHOLD,
+  PRICING_DATE,
+  PRICING_URL,
   bucketIndex,
   collectStats,
   formatTextReport,
+  getModelRates,
   isValidIsoDate,
   parseArgs,
   resolveProjectsDir,
+  stepCostUsd,
   summarizeSessions,
 };

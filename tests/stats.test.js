@@ -26,29 +26,39 @@ function writeJsonl(filePath, lines) {
 
 function assistantLine({
   id,
+  model,
   input = 0,
   cacheRead = 0,
   cacheCreate = 0,
+  cacheCreation,
   timestamp = "2026-12-10T10:00:00.000Z",
   isSidechain = false,
   entrypoint,
   sessionId,
   extra = {},
 }) {
+  const usage = {
+    input_tokens: input,
+    cache_read_input_tokens: cacheRead,
+    cache_creation_input_tokens: cacheCreate,
+  };
+  if (cacheCreation !== undefined) {
+    usage.cache_creation = cacheCreation;
+  }
+  const message = {
+    id,
+    role: "assistant",
+    usage,
+    content: [{ type: "text", text: "assistant reply text" }],
+  };
+  if (model !== undefined) {
+    message.model = model;
+  }
   const obj = {
     type: "assistant",
     timestamp,
     isSidechain,
-    message: {
-      id,
-      role: "assistant",
-      usage: {
-        input_tokens: input,
-        cache_read_input_tokens: cacheRead,
-        cache_creation_input_tokens: cacheCreate,
-      },
-      content: [{ type: "text", text: "assistant reply text" }],
-    },
+    message,
     ...extra,
   };
   if (entrypoint !== undefined) obj.entrypoint = entrypoint;
@@ -491,6 +501,316 @@ test("stats respects CLAUDE_CONFIG_DIR and works through scripts/cli.js", () => 
     assert.equal(data.sessions, 1);
     assert.equal(data.steps, 1);
     assert.equal(data.inputTokens, 120000);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("stats computes bucket token share, hand-verified costs, cache write TTL fallback, and >100k lower bound", () => {
+  const tmp = makeTempDir();
+  try {
+    const projects = path.join(tmp, "projects");
+    writeJsonl(path.join(projects, "proj-a", "cost.jsonl"), [
+      // Step 1: Opus 5.6 (4 / 5 / 8 / 0.20), context = 40,000 (0-50k)
+      // Explicit 5m and 1h writes
+      // Cost = (10000*4 + 5000*5 + 5000*8 + 20000*0.20) / 1e6 = (40000 + 25000 + 40000 + 4000) / 1e6 = 0.109
+      assistantLine({
+        id: "msg_c1",
+        model: "claude-opus-5-6",
+        input: 10000,
+        cacheRead: 20000,
+        cacheCreate: 10000,
+        cacheCreation: { ephemeral_5m_input_tokens: 5000, ephemeral_1h_input_tokens: 5000 },
+        timestamp: "2026-12-10T10:00:00.000Z",
+      }),
+      // Step 2: Opus 5 (5 / 6.25 / 10 / 0.50), context = 160,000 (150-200k)
+      // cache_creation absent -> cache_creation_input_tokens treated as 5m write
+      // Cost = (10000*5 + 30000*6.25 + 120000*0.50) / 1e6 = (50000 + 187500 + 60000) / 1e6 = 0.2975
+      // Over 100k = 60,000 * 0.50 / 1e6 = 0.03
+      assistantLine({
+        id: "msg_c2",
+        model: "claude-opus-5",
+        input: 10000,
+        cacheRead: 120000,
+        cacheCreate: 30000,
+        timestamp: "2026-12-10T10:01:00.000Z",
+      }),
+      // Step 3: Sonnet 4.6 (3 / 3.75 / 6 / 0.30), context = 200,000 (150-200k)
+      // Only ephemeral_1h_input_tokens given (20,000), cacheCreate is 50,000 -> remainder 30,000 treated as 5m
+      // Cost = (10000*3 + 30000*3.75 + 20000*6 + 140000*0.30) / 1e6
+      //      = (30000 + 112500 + 120000 + 42000) / 1e6 = 0.3045
+      // Over 100k = 100,000 * 0.30 / 1e6 = 0.03
+      assistantLine({
+        id: "msg_c3",
+        model: "claude-sonnet-4-6",
+        input: 10000,
+        cacheRead: 140000,
+        cacheCreate: 50000,
+        cacheCreation: { ephemeral_1h_input_tokens: 20000 },
+        timestamp: "2026-12-10T10:02:00.000Z",
+      }),
+      // Step 4: Haiku 4.5 with date suffix, cache_creation present without cache_creation_input_tokens
+      // context = 100,000 (50-100k), Haiku 4.5 (1 / 1.25 / 2 / 0.10)
+      // Cost = (20000*1 + 10000*1.25 + 10000*2 + 60000*0.10) / 1e6
+      //      = (20000 + 12500 + 20000 + 6000) / 1e6 = 0.0585
+      assistantLine({
+        id: "msg_c4",
+        model: "claude-haiku-4-5-20251001",
+        input: 20000,
+        cacheRead: 60000,
+        cacheCreate: 0,
+        cacheCreation: { ephemeral_5m_input_tokens: 10000, ephemeral_1h_input_tokens: 10000 },
+        timestamp: "2026-12-10T10:03:00.000Z",
+      }),
+    ]);
+
+    const res = runStats(["--dir", projects, "--json"]);
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+
+    const totalTokens = 40000 + 160000 + 200000 + 100000; // 500,000
+    assert.equal(data.inputTokens, totalTokens);
+    assert.equal(data.stepsWithoutPrice, 0);
+    assert.ok(Math.abs(data.costUsd - (0.109 + 0.2975 + 0.3045 + 0.0585)) < 1e-12);
+
+    const byLabel = Object.fromEntries(data.buckets.map((b) => [b.label, b]));
+    assert.equal(byLabel["0-50k"].inputTokens, 40000);
+    assert.ok(Math.abs(byLabel["0-50k"].tokenShare - 40000 / 500000) < 1e-12);
+    assert.ok(Math.abs(byLabel["0-50k"].costUsd - 0.109) < 1e-12);
+
+    assert.equal(byLabel["50-100k"].inputTokens, 100000);
+    assert.ok(Math.abs(byLabel["50-100k"].tokenShare - 100000 / 500000) < 1e-12);
+    assert.ok(Math.abs(byLabel["50-100k"].costUsd - 0.0585) < 1e-12);
+
+    assert.equal(byLabel["150-200k"].inputTokens, 360000);
+    assert.ok(Math.abs(byLabel["150-200k"].tokenShare - 360000 / 500000) < 1e-12);
+    assert.ok(Math.abs(byLabel["150-200k"].costUsd - (0.2975 + 0.3045)) < 1e-12);
+
+    assert.equal(byLabel["100-150k"].inputTokens, 0);
+    assert.equal(byLabel["100-150k"].tokenShare, 0);
+    assert.equal(byLabel["100-150k"].costUsd, 0);
+
+    // Tokens over 100k: 0 + 60,000 + 100,000 + 0 = 160,000
+    assert.equal(data.tokensOver100k.tokens, 160000);
+    assert.ok(Math.abs(data.tokensOver100k.share - 160000 / 500000) < 1e-12);
+    assert.ok(Math.abs(data.tokensOver100k.costUsdLowerBound - 0.06) < 1e-12);
+
+    // Pricing source metadata
+    assert.equal(data.pricing.date, "2026-12-23");
+    assert.equal(data.pricing.url, "https://platform.claude.com/docs/en/about-claude/pricing");
+
+    const text = runStats(["--dir", projects]);
+    assert.equal(text.status, 0, text.stderr);
+    assert.match(text.stdout, /Share of tokens/);
+    assert.match(text.stdout, /Est\. cost/);
+    assert.match(text.stdout, /lower bound/i);
+    assert.match(text.stdout, /cache write/i);
+    assert.match(text.stdout, /input only/i);
+    assert.match(text.stdout, /API list prices/i);
+    assert.match(text.stdout, /subscription users do not pay per token/i);
+    assert.match(text.stdout, /2026-12-23/);
+    assert.match(text.stdout, /https:\/\/platform\.claude\.com\/docs\/en\/about-claude\/pricing/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("stats matches exact model ids with optional date suffix and never confuses opus-5 with opus-5-6", () => {
+  const { getModelRates } = require(STATS_PATH);
+  assert.equal(typeof getModelRates, "function");
+
+  const expected = [
+    ["claude-fable-5-2", { input: 8, cacheWrite5m: 10, cacheWrite1h: 16, cacheRead: 0.2 }],
+    ["claude-fable-5-1", { input: 10, cacheWrite5m: 12.5, cacheWrite1h: 20, cacheRead: 0.25 }],
+    ["claude-fable-5", { input: 10, cacheWrite5m: 12.5, cacheWrite1h: 20, cacheRead: 1 }],
+    ["claude-opus-5-6", { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2 }],
+    ["claude-opus-5-5", { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2 }],
+    ["claude-opus-5", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+    ["claude-opus-4-8", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+    ["claude-opus-4-7", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+    ["claude-opus-4-6", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+    ["claude-opus-4-5", { input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 }],
+    ["claude-sonnet-5-6", { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1 }],
+    ["claude-sonnet-5-5", { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1 }],
+    ["claude-sonnet-5", { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.2 }],
+    ["claude-sonnet-4-6", { input: 3, cacheWrite5m: 3.75, cacheWrite1h: 6, cacheRead: 0.3 }],
+    ["claude-sonnet-4-5", { input: 3, cacheWrite5m: 3.75, cacheWrite1h: 6, cacheRead: 0.3 }],
+    ["claude-haiku-4-5", { input: 1, cacheWrite5m: 1.25, cacheWrite1h: 2, cacheRead: 0.1 }],
+  ];
+
+  for (const [id, rates] of expected) {
+    assert.deepEqual(getModelRates(id, 50000), rates, id);
+    assert.deepEqual(getModelRates(`${id}-20260501`, 50000), rates, `${id}-20260501`);
+  }
+
+  // Explicitly ensure opus-5 and opus-5-6 never collide
+  assert.notDeepEqual(getModelRates("claude-opus-5", 1000), getModelRates("claude-opus-5-6", 1000));
+  assert.deepEqual(getModelRates("claude-opus-5-20260501", 1000), getModelRates("claude-opus-5", 1000));
+  assert.deepEqual(getModelRates("claude-opus-5-6-20261101", 1000), getModelRates("claude-opus-5-6", 1000));
+
+  // Non-matching ids and malformed suffixes must return null
+  const unknowns = [
+    null,
+    undefined,
+    "",
+    "claude-opus-5-7",
+    "claude-opus-5-latest",
+    "claude-opus-5-1234567",
+    "claude-opus-5-123456789",
+    "claude-opus-4-1",
+    "claude-mythos-5",
+    "constructor",
+    "toString",
+    "__proto__",
+  ];
+  for (const id of unknowns) {
+    assert.equal(getModelRates(id, 50000), null, `expected null for ${String(id)}`);
+  }
+});
+
+test("stats applies both Haiku 5.5 price tiers at the 100k prompt boundary", () => {
+  const tmp = makeTempDir();
+  try {
+    const projects = path.join(tmp, "projects");
+    writeJsonl(path.join(projects, "proj-a", "haiku55.jsonl"), [
+      // Exactly 100,000 -> low tier (0.10 / 0.125 / 0.20 / 0.01)
+      // Cost = (10000*0.10 + 10000*0.125 + 10000*0.20 + 70000*0.01) / 1e6
+      //      = (1000 + 1250 + 2000 + 700) / 1e6 = 0.00495
+      assistantLine({
+        id: "msg_h_low",
+        model: "claude-haiku-5-5",
+        input: 10000,
+        cacheRead: 70000,
+        cacheCreate: 20000,
+        cacheCreation: { ephemeral_5m_input_tokens: 10000, ephemeral_1h_input_tokens: 10000 },
+        timestamp: "2026-12-10T10:00:00.000Z",
+      }),
+      // 100,001 (with date suffix, mostly cache reads) -> high tier (0.50 / 0.625 / 1 / 0.05)
+      // Cost = (1*0.50 + 10000*0.625 + 10000*1 + 80000*0.05) / 1e6
+      //      = (0.5 + 6250 + 10000 + 4000) / 1e6 = 0.0202505
+      // Over 100k = 1 token * 0.05 / 1e6 = 5e-8
+      assistantLine({
+        id: "msg_h_high",
+        model: "claude-haiku-5-5-20261001",
+        input: 1,
+        cacheRead: 80000,
+        cacheCreate: 20000,
+        cacheCreation: { ephemeral_5m_input_tokens: 10000, ephemeral_1h_input_tokens: 10000 },
+        timestamp: "2026-12-10T10:01:00.000Z",
+      }),
+    ]);
+
+    const res = runStats(["--dir", projects, "--json"]);
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+
+    assert.equal(data.steps, 2);
+    assert.equal(data.stepsWithoutPrice, 0);
+    assert.ok(Math.abs(data.costUsd - (0.00495 + 0.0202505)) < 1e-12);
+    assert.equal(data.tokensOver100k.tokens, 1);
+    assert.ok(Math.abs(data.tokensOver100k.costUsdLowerBound - 0.05 / 1e6) < 1e-15);
+
+    const byLabel = Object.fromEntries(data.buckets.map((b) => [b.label, b]));
+    assert.ok(Math.abs(byLabel["50-100k"].costUsd - 0.00495) < 1e-12);
+    assert.ok(Math.abs(byLabel["100-150k"].costUsd - 0.0202505) < 1e-12);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("stats excludes unknown and missing models from cost and reports Steps without a price", () => {
+  const tmp = makeTempDir();
+  try {
+    const projects = path.join(tmp, "projects");
+    writeJsonl(path.join(projects, "proj-a", "unknown.jsonl"), [
+      // Known model: Opus 5.5 (4 / 5 / 8 / 0.20), context = 60,000
+      // Cost = (60000 * 4) / 1e6 = 0.24
+      assistantLine({
+        id: "msg_known",
+        model: "claude-opus-5-5",
+        input: 60000,
+        timestamp: "2026-12-10T10:00:00.000Z",
+      }),
+      // Unknown model over 100k: context = 180,000 (80,000 over 100k)
+      assistantLine({
+        id: "msg_unknown",
+        model: "claude-future-99",
+        input: 180000,
+        timestamp: "2026-12-10T10:01:00.000Z",
+      }),
+      // Missing model: context = 160,000 (60,000 over 100k)
+      assistantLine({
+        id: "msg_missing",
+        input: 160000,
+        timestamp: "2026-12-10T10:02:00.000Z",
+      }),
+    ]);
+
+    const res = runStats(["--dir", projects, "--json"]);
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+
+    assert.equal(data.steps, 3);
+    assert.equal(data.inputTokens, 400000);
+    assert.equal(data.stepsWithoutPrice, 2);
+    assert.ok(Math.abs(data.costUsd - 0.24) < 1e-12);
+    assert.equal(data.tokensOver100k.tokens, 140000);
+    assert.ok(Math.abs(data.tokensOver100k.share - 140000 / 400000) < 1e-12);
+    assert.equal(data.tokensOver100k.costUsdLowerBound, 0);
+
+    const byLabel = Object.fromEntries(data.buckets.map((b) => [b.label, b]));
+    assert.equal(byLabel["50-100k"].tokenShare, 60000 / 400000);
+    assert.ok(Math.abs(byLabel["50-100k"].costUsd - 0.24) < 1e-12);
+    assert.equal(byLabel["150-200k"].tokenShare, 340000 / 400000);
+    assert.equal(byLabel["150-200k"].costUsd, 0);
+    assert.equal(byLabel["150-200k"].stepsWithoutPrice, 2);
+
+    const text = runStats(["--dir", projects]);
+    assert.equal(text.status, 0, text.stderr);
+    assert.match(text.stdout, /Steps without a price:\s+2/);
+    assert.match(text.stdout, /150-200k\s+2\s+170,000\s+85\.0%\s+-/);
+    // Unknown model name must not leak either
+    assert.equal(text.stdout.includes("claude-future-99"), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("stats split comparison reports token share over 100k", () => {
+  const tmp = makeTempDir();
+  try {
+    const projects = path.join(tmp, "projects");
+    writeJsonl(path.join(projects, "proj-a", "s-before.jsonl"), [
+      // 200k -> 100k over 100k (share = 0.5)
+      assistantLine({
+        id: "msg_sb1",
+        model: "claude-sonnet-5-5",
+        input: 200000,
+        timestamp: "2026-12-01T10:00:00.000Z",
+      }),
+    ]);
+    writeJsonl(path.join(projects, "proj-a", "s-from.jsonl"), [
+      // 80k -> 0 over 100k (share = 0)
+      assistantLine({
+        id: "msg_sf1",
+        model: "claude-sonnet-5-5",
+        input: 80000,
+        timestamp: "2026-12-10T10:00:00.000Z",
+      }),
+    ]);
+
+    const res = runStats(["--dir", projects, "--split", "2026-12-05", "--json"]);
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+
+    assert.equal(data.split.before.tokensOver100k.tokens, 100000);
+    assert.ok(Math.abs(data.split.before.tokensOver100k.share - 0.5) < 1e-12);
+    assert.equal(data.split.from.tokensOver100k.tokens, 0);
+    assert.equal(data.split.from.tokensOver100k.share, 0);
+
+    const text = runStats(["--dir", projects, "--split", "2026-12-05"]);
+    assert.equal(text.status, 0, text.stderr);
+    assert.match(text.stdout, /Token share over 100k\s+50\.0%\s+0\.0%/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

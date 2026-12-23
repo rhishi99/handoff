@@ -71,6 +71,8 @@ handoff stats
 
 (Or `node scripts/stats.js` from a repo clone; add `--split YYYY-MM-DD` to compare sessions started before and from a date, or `--json` for JSON.) It runs locally, reads your transcripts read-only, and sends nothing.
 
+The bucket table includes `Share of tokens` (each bucket's share of total input tokens) and `Est. cost` (estimated input-only cost at API list prices; subscription users do not pay per token). Headline lines also report tokens read above 100k with a lower-bound cost at the cache-read rate (because some of those tokens were cache writes) and `Steps without a price` for unknown models, which are left out of cost rather than guessed. With `--split`, the comparison adds `Token share over 100k`. Prices are read from [Anthropic API pricing](https://platform.claude.com/docs/en/about-claude/pricing) (`2026-12-23`).
+
 ## Quick Start
 
 Choose **one** install method at a time (copied install or plugin, never both together; running both registers duplicate hooks on every turn).
