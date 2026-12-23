@@ -507,6 +507,65 @@
       "dependsOn": [
         "h18-symlink-checker"
       ]
+    },
+    {
+      "id": "h20-stats-command",
+      "title": "Add a local handoff stats command",
+      "enabled": true,
+      "complexity": "complex",
+      "goal": "Add scripts/stats.js and a `handoff stats` CLI command so any user can measure their own Claude Code sessions. It reads local transcripts, prints totals and sends nothing. The tool owner collects no data.",
+      "scope": [
+        "scripts/**",
+        "tests/**",
+        "package.json",
+        "README.md",
+        "CHANGELOG.md"
+      ],
+      "touches": [],
+      "acceptance": [
+        "`handoff stats` reads *.jsonl under <CLAUDE_CONFIG_DIR or ~/.claude>/projects read-only, line by line as a stream, and skips unreadable files and malformed lines. --dir <path> overrides the folder",
+        "A step is one assistant message with usage, counted once per message id across all files. Context = input_tokens + cache_read_input_tokens + cache_creation_input_tokens. Steps with isSidechain, subagent files, and sessions whose entrypoint contains \"sdk\" are excluded; --include-automated adds the sdk sessions",
+        "Output: sessions, steps, input tokens, median peak context, share of steps and sessions over 150k, and mean input tokens per step for 0-50k, 50-100k, 100-150k, 150-200k, 200-300k and over 300k with step counts",
+        "--since and --until take YYYY-MM-DD. --split YYYY-MM-DD prints the same shares and the mean context per step for sessions started before and from that date side by side, with a line saying a before/after difference is not proof of cause",
+        "--json prints the same data as JSON. No output, in any mode, contains a path, project name, session id, prompt text or model reply; a test proves it with a marker string planted in the fixtures",
+        "No network module is required and no file is written; a test checks both. No data or a missing folder gives a clear message and exit 0",
+        "Tests use temporary fixture folders and cover duplicate message ids, sidechain, sdk, malformed lines, bucket edges, date filters and --split. CLI help lists stats, and npm pack includes scripts/stats.js",
+        "README has a short \"Measure your own sessions\" part under Numbers with the command, and says it runs locally and sends nothing. CHANGELOG has an Unreleased entry",
+        "node --test and node scripts/hygiene.js pass"
+      ],
+      "dependsOn": [
+        "h19-honest-numbers"
+      ]
+    },
+    {
+      "id": "h21-comparison",
+      "title": "Publish the before/after result and a comparison table",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Add a measured before/after result and a comparison with popular alternatives to README.md and site/index.html. Use only the facts below, exactly. Add no other claim, and never say best, first or only.",
+      "scope": [
+        "README.md",
+        "site/**"
+      ],
+      "touches": [],
+      "acceptance": [
+        "Headline stat in Numbers, replacing 2.25x as the largest: \"76% fewer\" with the text \"Share of steps run past 150k tokens fell from 10.5% to 2.5% after the token guard was switched on\". The 2.25x table stays below it",
+        "Next to it, a before/after table: steps past 150k 10.5% -> 2.5%; sessions past 150k 23.7% -> 9.6%; mean input tokens per step 98.6k -> 82.7k (16% fewer)",
+        "A visible note says: one developer, 80 sessions before and 426 after, 23 November to 23 December 2026; not a controlled test; a simpler message-count reminder ran before; the guard measured is the personal hook this plugin grew from. 95% range for the 76% figure: 48 to 87 percent",
+        "The \"What this does not show\" note stays, and gains: resumed sessions did not reach their first code edit in fewer steps (18 against 15), so no claim is made about better answers or faster starts",
+        "A \"How it compares\" table, checked 23 December 2026, with columns handoff, /compact (built in), claude-mem, willseltzer/claude-handoff, REMvisual/claude-handoff, ostikwhy-blip/claude-code-handoff-skill, and a link for each project",
+        "Row \"Denies new work at a token limit\": yes, 150k by default; no; no; no; no; no",
+        "Row \"Next session is pointed to the note automatically\": yes; continues in the same session; yes, injects an index; no, run /handoff:resume; no, paste a prompt; no, ask to resume",
+        "Row \"Extra background process\": none; none; local worker (Bun); none; none; none",
+        "Row \"Searches old sessions\": no; no; yes; no; no; no",
+        "Row \"Checks repo changes on resume\": no; no; not checked; yes; not checked; yes",
+        "One line under the table says when to pick something else: claude-mem to search past work, /compact to stay in the same session",
+        "The site table scrolls inside its own container at 360px, reads well in light and dark, and adds no font, image, script or external request",
+        "node --test and node scripts/hygiene.js pass"
+      ],
+      "dependsOn": [
+        "h20-stats-command"
+      ]
     }
   ]
 }
