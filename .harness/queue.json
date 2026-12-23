@@ -394,6 +394,39 @@
       "dependsOn": [
         "h14-installed-skill"
       ]
+    },
+    {
+      "id": "h16-release-fixes",
+      "title": "Fix v0.1.1 review findings before publish",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Close the pre-publish review findings for 0.1.1. Do not publish and do not change the version.",
+      "scope": [
+        "hooks/**",
+        "skills/**",
+        "scripts/**",
+        "tests/**",
+        "docs/**",
+        "README.md",
+        "CHANGELOG.md",
+        "package.json"
+      ],
+      "touches": [],
+      "acceptance": [
+        "One config module only: move hooks/handoff-config.js to skills/handoff/scripts/handoff-config.js; both hooks, doctor and write-log.js load that file; the duplicated config code and log template in write-log.js are deleted",
+        "write-log.js still loads code only from inside its own skill folder; the planted-hook, escaping handoffDir and escaping templatePath tests still pass",
+        "Plugin, copied, --project and --target installs still work; installing over an older copy and uninstalling both remove the stale hooks/handoff-config.js",
+        "Hooks fail open, so a test runs the hook from a temp-dir copied install past the block limit and asserts a deny is printed",
+        "session-length-guard.js no longer treats <projectRoot>/skills/handoff/scripts/check-note.js as allowed; a test denies it; installed plugin, --project and --target checker paths stay allowed",
+        "doctor reports a problem when a copied install has the guard hook but lacks skills/handoff/scripts/check-note.js; plugin installs are not flagged; tests cover both",
+        "docs/AGENT-SUPPORT.md, SKILL.md, references/default-layout.md and references/obsidian-layout.md no longer say write-log.js needs hooks/handoff-config.js or is unsupported in agent-only installs",
+        "CHANGELOG.md: 0.1.1 gets a Fixed entry saying 0.1.0 copied installs lacked the skill's references/ and scripts/ and to reinstall; the old Unreleased heading becomes 0.1.0",
+        "Tests that assert the old config path, the old project-root checker path or the old changelog heading are updated to the new behaviour; this task names that change. No other test is weakened or deleted",
+        "node --test and node scripts/hygiene.js pass"
+      ],
+      "dependsOn": [
+        "h15-npm-package"
+      ]
     }
   ]
 }
