@@ -286,7 +286,7 @@ test(
 
     // Direct checks for double-quote backslash edge cases in Windows redirect targets
     const { isSafeShellCommand } = require(HOOK);
-    const { loadConfig } = require(path.join(__dirname, "..", "hooks", "handoff-config.js"));
+    const { loadConfig } = require(path.join(__dirname, "..", "skills", "handoff", "scripts", "handoff-config.js"));
     const cfg = loadConfig({ cwd: s.proj, env: cleanEnv() });
     const doubled = notePath.replace(/\\/g, "\\\\");
     assert.equal(isSafeShellCommand(`echo ok > "${doubled}"`, cfg), true);
@@ -519,29 +519,23 @@ test("block gate allows running exact check-note.js on handoff files and denies 
   const s = makeSession(160000);
   const repoChecker = path.resolve(__dirname, "..", "skills", "handoff", "scripts", "check-note.js");
 
-  // Allowed invocations
-  assert.equal(
-    s.run("PreToolUse", bash("node skills/handoff/scripts/check-note.js .handoff/CURRENT.md")),
-    null
-  );
-  assert.equal(
-    s.run(
-      "PreToolUse",
-      bash("node skills/handoff/scripts/check-note.js .handoff/CURRENT.md .handoff/logs/2026-12-19.md")
-    ),
-    null
-  );
+  // Allowed invocations (repo checker path when running repo hook)
   assert.equal(
     s.run("PreToolUse", bash(`node "${repoChecker}" ".handoff/CURRENT.md"`)),
     null
   );
   assert.equal(
-    s.run("PreToolUse", bash(`node "${path.join(s.proj, "skills", "handoff", "scripts", "check-note.js")}" "${path.join(s.proj, ".handoff", "CURRENT.md")}"`)),
+    s.run(
+      "PreToolUse",
+      bash(`node "${repoChecker}" ".handoff/CURRENT.md" ".handoff/logs/2026-12-19.md"`)
+    ),
     null
   );
 
-  // Denied: other node scripts, flags, non-handoff targets, and extra shell operators
+  // Denied: project-root checker path, other node scripts, flags, non-handoff targets, and extra shell operators
   const deniedCommands = [
+    "node skills/handoff/scripts/check-note.js .handoff/CURRENT.md",
+    `node "${path.join(s.proj, "skills", "handoff", "scripts", "check-note.js")}" "${path.join(s.proj, ".handoff", "CURRENT.md")}"`,
     "node other.js .handoff/CURRENT.md",
     "node scripts/hygiene.js",
     "node skills/handoff/scripts/write-log.js",
@@ -662,6 +656,47 @@ test("block gate allows check-note.js with substituted absolute path for plugin 
   });
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, "");
+
+  // 2b. Copied install hook past block limit must print deny (not fail open silently)
+  const blockPayload = JSON.stringify({
+    session_id: "copied-deny-check",
+    transcript_path: s.transcript,
+    cwd: s.proj,
+    hook_event_name: "PreToolUse",
+    tool_name: "Edit",
+    tool_input: { file_path: path.join(s.proj, "src", "app.js") },
+  });
+  const blockRes = spawnSync(process.execPath, [copiedHook], {
+    input: blockPayload,
+    encoding: "utf8",
+    cwd: s.proj,
+    env: { ...process.env, CLAUDE_CONFIG_DIR: copiedTarget, CLAUDE_PROJECT_DIR: s.proj },
+  });
+  assert.equal(blockRes.status, 0, blockRes.stderr);
+  assert.ok(denied(JSON.parse(blockRes.stdout)), "copied install hook past block limit must print deny");
+
+  // 2c. --project install allows <proj>/.claude/skills/handoff/scripts/check-note.js
+  const projInstall = spawnSync(process.execPath, [installScript, "--project"], {
+    encoding: "utf8",
+    cwd: s.proj,
+  });
+  assert.equal(projInstall.status, 0, projInstall.stderr);
+  const projHook = path.join(s.proj, ".claude", "hooks", "session-length-guard.js");
+  const projChecker = path.join(s.proj, ".claude", "skills", "handoff", "scripts", "check-note.js");
+  const projRes = spawnSync(process.execPath, [projHook], {
+    input: JSON.stringify({
+      session_id: "project-install-checker",
+      transcript_path: s.transcript,
+      cwd: s.proj,
+      hook_event_name: "PreToolUse",
+      ...bash(`node "${projChecker}" ".handoff/CURRENT.md"`),
+    }),
+    encoding: "utf8",
+    cwd: s.proj,
+    env: { ...process.env, CLAUDE_CONFIG_DIR: copiedTarget, CLAUDE_PROJECT_DIR: s.proj },
+  });
+  assert.equal(projRes.status, 0, projRes.stderr);
+  assert.equal(projRes.stdout, "");
 
   // 3. Unrelated check-note.js in a path with spaces is still denied
   const rogueChecker = path.join(tmpRoot, `rogue dir ${seq}`, "check-note.js");

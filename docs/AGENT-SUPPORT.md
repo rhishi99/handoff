@@ -26,7 +26,7 @@ For all other verified agents listed below, `node scripts/install.js --agent <na
   - Cursor's official URL redirected to `https://docs.grok.com/build/agents-window/skills` on 2026-12-19; that page documents `.cursor/skills/` and `.agents/skills/` for Agents Window (`.agents/skills/` is shared with the Terminal UI).
   - OpenCode also reads `.claude/skills/` and `.agents/skills/` (project), and `~/.claude/skills/` and `~/.agents/skills/` (global).
   - GitHub Copilot also reads `.claude/skills/` and `.agents/skills/` (project), and `~/.agents/skills/` (personal).
-- **Bundled helper script caveat:** Standalone `--agent` installs do not copy `hooks/handoff-config.js`. `SKILL.md`, `references/`, and `scripts/check-note.js` are self-contained, while `scripts/write-log.js` requires `hooks/handoff-config.js` three directories above it (so running `write-log.js` from an agent-only copy is **not verified** / unsupported without the repository's `hooks/` directory).
+- **Bundled helper scripts:** `SKILL.md`, `references/`, `scripts/check-note.js`, `scripts/write-log.js`, and `scripts/handoff-config.js` are all self-contained inside `skills/handoff/`, so standalone `--agent` installs include everything needed to run `write-log.js` and `check-note.js`.
 
 ## Usage
 

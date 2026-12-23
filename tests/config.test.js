@@ -11,7 +11,7 @@ const {
   loadLogTemplate,
   CONFIG_KEYS,
   formatMessage,
-} = require("../hooks/handoff-config");
+} = require("../skills/handoff/scripts/handoff-config");
 
 function makeTmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "handoff-cfg-"));
@@ -410,7 +410,7 @@ test("user config falls back to ~/.claude/handoff/config.json when CLAUDE_CONFIG
       mode: "warn",
       stepTokens: 12345,
     });
-    const modulePath = path.resolve(__dirname, "..", "hooks", "handoff-config.js");
+    const modulePath = path.resolve(__dirname, "..", "skills", "handoff", "scripts", "handoff-config.js");
     const env = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome };
     delete env.CLAUDE_CONFIG_DIR;
     for (const k of Object.keys(env)) {

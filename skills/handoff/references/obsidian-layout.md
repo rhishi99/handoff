@@ -6,7 +6,7 @@ Create `<handoffDir>/logs/` if missing and note in the status report that you cr
 
 Use absolute ISO date `YYYY-MM-DD`. If the file already exists, append a new `## <HH:MM>` section.
 
-If `templatePath` is configured (`HANDOFF_TEMPLATE_PATH`, `CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH`, project `.handoff/config.json`, or user config) and the file is readable, `skills/handoff/scripts/write-log.js` (via `loadLogTemplate` in `hooks/handoff-config.js`) uses that file's template for the appended entry. If the file is missing or unreadable, it falls back to the default template below.
+If `templatePath` is configured (`HANDOFF_TEMPLATE_PATH`, `CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH`, project `.handoff/config.json`, or user config) and the file is readable, `skills/handoff/scripts/write-log.js` (via `loadLogTemplate` in `scripts/handoff-config.js`) uses that file's template for the appended entry. If the file is missing or unreadable, it falls back to the default template below.
 
 1. Rewrite the **`## Current`** block at the very top of the file (**<= 20 lines**, deleting stale lines) with live state, single next action, and any intentional running daemons.
 2. Append the dated `## <HH:MM>` entry with the 6 required headings in exact order, using `[[wikilinks]]` for related vault notes:

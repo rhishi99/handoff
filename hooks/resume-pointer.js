@@ -1,6 +1,6 @@
 "use strict";
 
-const { loadConfig, resolveCurrentPointer, formatMessage } = require("./handoff-config");
+const { loadConfig, resolveCurrentPointer, formatMessage } = require("../skills/handoff/scripts/handoff-config");
 
 let raw = "";
 process.stdin.on("error", () => process.exit(0));

@@ -9,7 +9,11 @@ All notable changes to this project are documented in this file.
 - Publishable npm package `@rhishi99/handoff` with `handoff` CLI bin (`scripts/cli.js`) forwarding `install`, `uninstall`, and `doctor` to the existing scripts.
 - `npm pack` allow-list (`files`), tarball unpack/install/doctor verification tests, and exact-version `npx @rhishi99/handoff@0.1.1` install documentation.
 
-## [Unreleased]
+### Fixed
+
+- Copied `0.1.0` installs lacked the skill's `references/` and `scripts/` directories (`check-note.js` and `write-log.js`); reinstall with `npx @rhishi99/handoff@0.1.1 install` (or `node scripts/install.js`) to restore the full skill bundle and remove the stale `hooks/handoff-config.js`.
+
+## [0.1.0]
 
 ### Added
 

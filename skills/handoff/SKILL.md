@@ -11,7 +11,7 @@ Cold-cache restarts beat marathon sessions: every turn in a long session re-read
 
 Resolve the project root as `CLAUDE_PROJECT_DIR` or the directory the session started in (never a `cd` subdirectory).
 
-Read `<root>/.handoff/config.json` if present, then resolve layout, target directory, and template in the same order as `hooks/handoff-config.js`:
+Read `<root>/.handoff/config.json` if present, then resolve layout, target directory, and template in the same order as `scripts/handoff-config.js`:
 
 1. **Layout:** `HANDOFF_LAYOUT` (`default` | `obsidian`) -> `config.json` `layout` -> auto-detect (`obsidian` if `<root>/obsidian-memory/` exists, else `default`).
 2. **Target directory:** `HANDOFF_DIR` (non-empty) -> `config.json` `handoffDir` (non-empty) -> `obsidian-memory/` (if `obsidian`) or `.handoff/` (if `default`).
@@ -41,7 +41,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/write-log.js"
 
 Agents without `${CLAUDE_SKILL_DIR}` should use the folder that holds `SKILL.md` to locate `scripts/write-log.js` and `scripts/check-note.js`.
 
-It calls `loadLogTemplate` from `hooks/handoff-config.js`, applying `templatePath` when present and readable or falling back to the default template. When blocked (only `check-note.js` is permitted through the shell gate), use `Read` on `templatePath` if configured (falling back to the default template if missing or unreadable), then update the log with `Write`/`Edit`.
+It calls `loadLogTemplate` from `scripts/handoff-config.js`, applying `templatePath` when present and readable or falling back to the default template. When blocked (only `check-note.js` is permitted through the shell gate), use `Read` on `templatePath` if configured (falling back to the default template if missing or unreadable), then update the log with `Write`/`Edit`.
 
 Read only the reference matching the resolved layout:
 

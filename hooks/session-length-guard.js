@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { loadConfig, loadLogTemplate, isAllowedHandoffPath, formatMessage } = require("./handoff-config");
+const { loadConfig, loadLogTemplate, isAllowedHandoffPath, formatMessage } = require("../skills/handoff/scripts/handoff-config");
 
 const CHUNK_BYTES = 400000;
 const MAX_SCAN_BYTES = 16 * 1024 * 1024;
@@ -391,11 +391,10 @@ function hasAnyShellOperator(raw) {
   return quote !== null;
 }
 
-function getAllowedCheckNotePaths(config) {
+function getAllowedCheckNotePaths() {
   const rel = path.join("skills", "handoff", "scripts", "check-note.js");
   const roots = [
     path.resolve(__dirname, ".."),
-    config.projectRoot,
   ];
   const pluginRoot = typeof process.env.CLAUDE_PLUGIN_ROOT === "string"
     ? process.env.CLAUDE_PLUGIN_ROOT.trim()

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { CONFIG_KEYS, loadConfig } = require("../hooks/handoff-config");
+const { CONFIG_KEYS, loadConfig } = require("../skills/handoff/scripts/handoff-config");
 const { GUARD_NAME, RESUME_NAME, handlerMatchesScript } = require("./install");
 
 const CONFIG_KEY_MAP = new Map(CONFIG_KEYS.map((def) => [def.key, def]));
@@ -281,6 +281,7 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
   const copiedSources = [];
   const pluginSignals = [];
   const disabledPlugins = new Set();
+  const checkedSkillCheckers = new Set();
 
   for (const settingsPath of settingsPaths) {
     const diag = readJsonDiagnostic(settingsPath);
@@ -324,6 +325,20 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
                 message: `Missing hook script for ${scriptName} referenced in ${settingsPath} (${eventName}): ${scriptPath || handler.command}.`,
                 fix: `Re-run "node scripts/install.js" (or "--project") to restore ${scriptName}, or fix the command path in ${settingsPath}.`,
               });
+            } else if (scriptName === GUARD_NAME) {
+              const installRoot = path.resolve(path.dirname(scriptPath), "..");
+              const checkNotePath = path.join(installRoot, "skills", "handoff", "scripts", "check-note.js");
+              const key = normCase(checkNotePath);
+              if (!checkedSkillCheckers.has(key)) {
+                checkedSkillCheckers.add(key);
+                if (!fs.existsSync(checkNotePath) || !fs.statSync(checkNotePath).isFile()) {
+                  problems.push({
+                    code: "missing-skill-script",
+                    message: `Copied guard hook ${scriptPath} is missing skill checker ${checkNotePath}.`,
+                    fix: `Re-run "node scripts/install.js" (or "--project") to install skills/handoff/scripts/check-note.js.`,
+                  });
+                }
+              }
             }
           }
         }
