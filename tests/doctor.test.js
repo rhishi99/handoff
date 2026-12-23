@@ -267,6 +267,15 @@ test("reports missing hook script and stays healthy after valid install", () => 
     assert.ok(
       parsed.problems.some((p) => /missing hook script/i.test(p.message) && /session-length-guard\.js/.test(p.message))
     );
+
+    // Also delete auto-save.js and verify doctor reports it
+    fs.unlinkSync(path.join(claudeDir, "hooks", "auto-save.js"));
+    const brokenAutoRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(brokenAutoRes.status, 1);
+    const parsedAuto = JSON.parse(brokenAutoRes.stdout);
+    assert.ok(
+      parsedAuto.problems.some((p) => /missing hook script/i.test(p.message) && /auto-save\.js/.test(p.message))
+    );
   } finally {
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(claudeDir, { recursive: true, force: true });

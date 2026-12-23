@@ -30,6 +30,13 @@
       "default": true,
       "required": false
     },
+    "auto_save": {
+      "type": "boolean",
+      "title": "Auto-save sessions",
+      "description": "Save a short redacted summary on SessionEnd and PreCompact when /handoff was not run.",
+      "default": true,
+      "required": false
+    },
     "mode": {
       "type": "string",
       "title": "Guard mode",

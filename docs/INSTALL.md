@@ -15,6 +15,7 @@ npx @rhishi99/handoff@0.1.2 install                  # global install into ~/.cl
 npx @rhishi99/handoff@0.1.2 install --project        # project-local install into .claude/
 npx @rhishi99/handoff@0.1.2 install --target <dir>   # custom Claude config directory
 npx @rhishi99/handoff@0.1.2 install --no-resume      # omit the SessionStart resume-pointer hook
+npx @rhishi99/handoff@0.1.2 install --no-auto-save   # omit the SessionEnd/PreCompact auto-save hook
 npx @rhishi99/handoff@0.1.2 install --dry-run        # preview changes without writing
 ```
 
@@ -48,6 +49,7 @@ npx @rhishi99/handoff@0.1.2 doctor --project <dir>  # check a specific project d
 ## Uninstall
 
 - **Copied / installer install (Claude Code):**
+  (Auto-saved notes in `<config dir>/handoff/auto/` are kept on uninstall.)
   ```bash
   npx @rhishi99/handoff@0.1.2 uninstall
   npx @rhishi99/handoff@0.1.2 uninstall --project

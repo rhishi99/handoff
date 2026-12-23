@@ -37,6 +37,25 @@ const SECRET_PATTERNS = Object.freeze([
   { re: /\bBearer\s+[A-Za-z0-9._~+/-]{24,}=*/, reason: "possible bearer token" },
 ]);
 
+const PRIVATE_KEY_BLOCK_RE =
+  /-----BEGIN\s+(?:[A-Z0-9 ]+\s+)?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END\s+(?:[A-Z0-9 ]+\s+)?PRIVATE KEY(?: BLOCK)?-----|$)/g;
+
+const REDACT_PATTERNS = Object.freeze(
+  SECRET_PATTERNS.map(
+    (rule) => new RegExp(rule.re.source, rule.re.flags.includes("g") ? rule.re.flags : `${rule.re.flags}g`)
+  )
+);
+
+function redactSecrets(text) {
+  if (typeof text !== "string" || text.length === 0) return "";
+  let out = text.replace(PRIVATE_KEY_BLOCK_RE, "[REDACTED]");
+  for (const re of REDACT_PATTERNS) {
+    re.lastIndex = 0;
+    out = out.replace(re, "[REDACTED]");
+  }
+  return out;
+}
+
 function splitLines(content) {
   if (content === "") return [];
   const lines = content.split(/\r?\n/);
@@ -253,6 +272,8 @@ if (require.main === module) {
 module.exports = {
   CURRENT_MAX_LINES,
   REQUIRED_LOG_HEADINGS,
+  SECRET_PATTERNS,
+  redactSecrets,
   checkNote,
   checkFile,
   main,

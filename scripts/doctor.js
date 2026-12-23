@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { CONFIG_KEYS, loadConfig } = require("../skills/handoff/scripts/handoff-config");
-const { GUARD_NAME, RESUME_NAME, handlerMatchesScript } = require("./install");
+const { GUARD_NAME, RESUME_NAME, AUTO_SAVE_NAME, handlerMatchesScript } = require("./install");
 
 const CONFIG_KEY_MAP = new Map(CONFIG_KEYS.map((def) => [def.key, def]));
 const NESTED_GROUPS = new Set(["gate", "messages"]);
@@ -337,7 +337,7 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
       for (const group of groups) {
         if (!group || !Array.isArray(group.hooks)) continue;
         for (const handler of group.hooks) {
-          for (const scriptName of [GUARD_NAME, RESUME_NAME]) {
+          for (const scriptName of [GUARD_NAME, RESUME_NAME, AUTO_SAVE_NAME]) {
             if (!handlerMatchesScript(handler, scriptName)) continue;
             copiedSources.push(`${settingsPath} (${eventName})`);
             const scriptPath = extractCommandScript(handler.command, { projectRoot, env });
@@ -399,7 +399,7 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
   const pluginRoot = typeof env.CLAUDE_PLUGIN_ROOT === "string" ? env.CLAUDE_PLUGIN_ROOT.trim() : "";
   if (pluginRoot) {
     pluginSignals.push("CLAUDE_PLUGIN_ROOT");
-    for (const scriptName of [GUARD_NAME, RESUME_NAME]) {
+    for (const scriptName of [GUARD_NAME, RESUME_NAME, AUTO_SAVE_NAME]) {
       const p = path.join(pluginRoot, "hooks", scriptName);
       if (!fs.existsSync(p) || !fs.statSync(p).isFile()) {
         problems.push({

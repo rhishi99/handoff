@@ -201,6 +201,7 @@ test("plugin.json userConfig exposes main optional options mapped to CONFIG_KEYS
   for (const expected of [
     "enabled",
     "resume",
+    "auto_save",
     "mode",
     "layout",
     "handoff_dir",

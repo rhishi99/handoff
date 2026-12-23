@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -49,6 +50,14 @@ const CONFIG_KEYS = Object.freeze([
     key: "resume",
     env: "HANDOFF_RESUME",
     pluginOption: "CLAUDE_PLUGIN_OPTION_RESUME",
+    type: "boolean",
+    default: true,
+    projectAllowed: true,
+  }),
+  Object.freeze({
+    key: "autoSave",
+    env: "HANDOFF_AUTO_SAVE",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_AUTO_SAVE",
     type: "boolean",
     default: true,
     projectAllowed: true,
@@ -207,10 +216,23 @@ function readJsonObject(filePath) {
   }
 }
 
-function resolveUserConfigPath(env) {
+function resolveClaudeConfigDir(env = {}) {
   const cfgDir = typeof env.CLAUDE_CONFIG_DIR === "string" ? env.CLAUDE_CONFIG_DIR.trim() : "";
-  const base = cfgDir ? path.resolve(cfgDir) : path.join(os.homedir(), ".claude");
-  return path.join(base, "handoff", "config.json");
+  return cfgDir ? path.resolve(cfgDir) : path.join(os.homedir(), ".claude");
+}
+
+function resolveUserConfigPath(env) {
+  return path.join(resolveClaudeConfigDir(env), "handoff", "config.json");
+}
+
+function resolveAutoDir(env = {}) {
+  return path.join(resolveClaudeConfigDir(env), "handoff", "auto");
+}
+
+function resolveAutoNotePath(projectRoot, env = {}) {
+  const normalized = path.resolve(projectRoot);
+  const hash = crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 16);
+  return path.join(resolveAutoDir(env), `${hash}.md`);
 }
 
 function normCase(p) {
@@ -348,6 +370,7 @@ function loadConfig({ cwd = process.cwd(), env = process.env } = {}) {
     projectRoot,
     enabled: resolveKey("enabled", ctx),
     resume: resolveKey("resume", ctx),
+    autoSave: resolveKey("autoSave", ctx),
     handoffDir,
     handoffAbsDir,
     layout,
@@ -473,8 +496,12 @@ module.exports = {
   CONFIG_KEYS,
   DEFAULT_LOG_TEMPLATE,
   formatMessage,
+  isHeadless,
+  isInsideDir,
   loadConfig,
   loadLogTemplate,
+  resolveAutoDir,
+  resolveAutoNotePath,
   resolveCurrentPointer,
   isAllowedHandoffPath,
 };
