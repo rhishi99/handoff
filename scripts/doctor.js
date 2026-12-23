@@ -250,15 +250,36 @@ function validateEnvConfig(env, problems) {
   }
 }
 
+function takeCommandToken(input) {
+  const s = input.trimStart();
+  if (!s) return null;
+  if (s[0] === '"' || s[0] === "'") {
+    const quote = s[0];
+    const end = s.indexOf(quote, 1);
+    if (end === -1) return null;
+    const value = s.slice(1, end);
+    const rest = s.slice(end + 1);
+    if (rest && !/^\s/.test(rest)) return null;
+    return { value, rest };
+  }
+  const match = s.match(/^(\S+)([\s\S]*)$/);
+  if (!match) return null;
+  return { value: match[1], rest: match[2] };
+}
+
+function isNodeExecutable(token) {
+  if (/^node(?:\.exe)?$/i.test(token)) return true;
+  if (!/^(?:[a-z]:[\\/]|[\\/])/i.test(token)) return false;
+  return /[\\/]node(?:\.exe)?$/i.test(token);
+}
+
 function extractCommandScript(command, { projectRoot, env }) {
   if (typeof command !== "string") return null;
-  const trimmed = command.trim();
-  const quoted = trimmed.match(/^(?:node(?:\.exe)?)\s+(?:"([^"]+)"|'([^']+)')/i);
-  let rawPath = quoted ? (quoted[1] || quoted[2]) : null;
-  if (!rawPath) {
-    const unquoted = trimmed.match(/^(?:node(?:\.exe)?)\s+(\S+)/i);
-    rawPath = unquoted ? unquoted[1] : null;
-  }
+  const exeToken = takeCommandToken(command.trim());
+  if (!exeToken || !isNodeExecutable(exeToken.value)) return null;
+  if (!/^\s/.test(exeToken.rest)) return null;
+  const scriptToken = takeCommandToken(exeToken.rest);
+  const rawPath = scriptToken ? scriptToken.value : null;
   if (!rawPath) return null;
 
   const homeDir = env.HOME || env.USERPROFILE || os.homedir();
@@ -310,6 +331,7 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
 
     const hooks = diag.data.hooks;
     if (!isPlainObject(hooks)) continue;
+    const missingHookScripts = new Map();
     for (const [eventName, groups] of Object.entries(hooks)) {
       if (!Array.isArray(groups)) continue;
       for (const group of groups) {
@@ -320,11 +342,16 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
             copiedSources.push(`${settingsPath} (${eventName})`);
             const scriptPath = extractCommandScript(handler.command, { projectRoot, env });
             if (!scriptPath || !fs.existsSync(scriptPath) || !fs.statSync(scriptPath).isFile()) {
-              problems.push({
-                code: "missing-hook-script",
-                message: `Missing hook script for ${scriptName} referenced in ${settingsPath} (${eventName}): ${scriptPath || handler.command}.`,
-                fix: `Re-run "node scripts/install.js" (or "--project") to restore ${scriptName}, or fix the command path in ${settingsPath}.`,
-              });
+              const target = scriptPath || handler.command;
+              const groupKey = `${scriptName}\0${normCase(target)}`;
+              let entry = missingHookScripts.get(groupKey);
+              if (!entry) {
+                entry = { scriptName, target, events: [] };
+                missingHookScripts.set(groupKey, entry);
+              }
+              if (!entry.events.includes(eventName)) {
+                entry.events.push(eventName);
+              }
             } else if (scriptName === GUARD_NAME) {
               const installRoot = path.resolve(path.dirname(scriptPath), "..");
               const checkNotePath = path.join(installRoot, "skills", "handoff", "scripts", "check-note.js");
@@ -343,6 +370,13 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
           }
         }
       }
+    }
+    for (const entry of missingHookScripts.values()) {
+      problems.push({
+        code: "missing-hook-script",
+        message: `Missing hook script for ${entry.scriptName} referenced in ${settingsPath} (${entry.events.join(", ")}): ${entry.target}.`,
+        fix: `Re-run "node scripts/install.js" (or "--project") to restore ${entry.scriptName}, or fix the command path in ${settingsPath}.`,
+      });
     }
   }
 

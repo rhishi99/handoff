@@ -2,11 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [Unreleased] - 0.2.0
 
 ### Added
 
 - Local `handoff stats` command (`scripts/stats.js`) to measure Claude Code sessions read-only with bucket breakdowns, `--since`, `--until`, `--split`, `--include-automated`, `--dir`, and `--json`, sending no data.
+
+### Fixed
+
+- `doctor` finds hook scripts when `node` is an unquoted or single-/double-quoted absolute path (including spaces, `/` or `\`, with or without `.exe`), still reports truly missing scripts with their path, and groups the same missing-script problem across events into one message listing them.
 
 ## [0.1.2] - 2026-12-23
 
