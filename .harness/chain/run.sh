@@ -12,7 +12,10 @@ max_tries=3; step_limit=5400; review_limit=1800
 
 # Blocks for this process tree only. --no-server below keeps agy tools inside it.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=disabled://no-push
-export npm_config_registry=http://127.0.0.1:9 GH_TOKEN=blocked GH_CONFIG_DIR="$state/no-gh"
+# npm: hide the login, do not fake the registry address. A dead registry hangs agy at startup.
+: >"$state/empty-npmrc"
+export npm_config_userconfig="$(cygpath -m "$state/empty-npmrc" 2>/dev/null || echo "$state/empty-npmrc")"
+export GH_TOKEN=blocked GH_CONFIG_DIR="$state/no-gh"
 
 say() { echo "[$(date '+%F %T')] $*" | tee -a "$state/chain.log"; }
 g() { git -C "$wt" "$@"; }
