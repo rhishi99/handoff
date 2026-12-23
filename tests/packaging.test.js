@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "..");
-const { CONFIG_KEYS } = require("../hooks/handoff-config");
+const { CONFIG_KEYS } = require("../skills/handoff/scripts/handoff-config");
 
 function readJson(relPath) {
   const fullPath = path.join(ROOT, relPath);
@@ -129,7 +129,7 @@ test("skills/handoff/SKILL.md has valid frontmatter and required instructions", 
   assert.match(body, /CLAUDE_PROJECT_DIR/, "SKILL.md should document CLAUDE_PROJECT_DIR");
   assert.match(body, /started in/i, "SKILL.md should document resolving root as the directory the session started in");
 
-  // Config and layout precedence matching hooks/handoff-config.js
+  // Config and layout precedence matching skills/handoff/scripts/handoff-config.js
   assert.match(body, /\.handoff\/config\.json/, "SKILL.md should document .handoff/config.json");
   assert.match(body, /HANDOFF_LAYOUT/, "SKILL.md should document HANDOFF_LAYOUT");
   assert.match(body, /HANDOFF_DIR/, "SKILL.md should document HANDOFF_DIR");
@@ -390,4 +390,6 @@ test("no README or docs text puts a bundled image path in backticks or a code bl
 test("CHANGELOG.md has a 0.1.1 entry", () => {
   const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
   assert.match(content, /^##\s+\[?0\.1\.1\]?/m, "CHANGELOG.md must have a 0.1.1 entry");
+  assert.match(content, /^##\s+\[?0\.1\.0\]?/m, "CHANGELOG.md must have a 0.1.0 entry");
+  assert.doesNotMatch(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must not keep old Unreleased heading");
 });

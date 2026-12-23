@@ -90,7 +90,7 @@ test("npm pack --dry-run --json includes install/doctor files and excludes dev/s
     "scripts/cli.js",
     "scripts/install.js",
     "scripts/doctor.js",
-    "hooks/handoff-config.js",
+    "skills/handoff/scripts/handoff-config.js",
     "hooks/session-length-guard.js",
     "hooks/resume-pointer.js",
     "skills/handoff/SKILL.md",

@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { CONFIG_KEYS } = require("../hooks/handoff-config");
+const { CONFIG_KEYS } = require("../skills/handoff/scripts/handoff-config");
 
 const REPO_ROOT = path.resolve(__dirname, "..");
 const DOCTOR_SCRIPT = path.join(REPO_ROOT, "scripts", "doctor.js");
@@ -267,6 +267,45 @@ test("reports missing hook script and stays healthy after valid install", () => 
     assert.ok(
       parsed.problems.some((p) => /missing hook script/i.test(p.message) && /session-length-guard\.js/.test(p.message))
     );
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("doctor reports missing check-note.js for copied guard hook and does not flag plugin installs", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    // 1. Copied install with guard hook present but missing skills/handoff/scripts/check-note.js
+    const installRes = runInstall(claudeDir, projectDir);
+    assert.equal(installRes.status, 0, installRes.stderr);
+    fs.unlinkSync(path.join(claudeDir, "skills", "handoff", "scripts", "check-note.js"));
+
+    const copiedRes = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(copiedRes.status, 1);
+    const copiedParsed = JSON.parse(copiedRes.stdout);
+    assert.ok(
+      copiedParsed.problems.some((p) => p.code === "missing-skill-script" && /check-note\.js/.test(p.message)),
+      "doctor must report missing skills/handoff/scripts/check-note.js for copied install"
+    );
+
+    // 2. Plugin install without copied skills/handoff/scripts/check-note.js in claudeDir is not flagged
+    const pluginClaudeDir = makeTmp("handoff-doc-plugin-cfg-");
+    try {
+      writeJson(path.join(pluginClaudeDir, "settings.json"), {
+        enabledPlugins: { "handoff@handoff-marketplace": true },
+      });
+      const pluginRes = runCli(["--json"], {
+        cwd: projectDir,
+        env: makeEnv(pluginClaudeDir, { CLAUDE_PLUGIN_ROOT: REPO_ROOT }),
+      });
+      assert.equal(pluginRes.status, 0, pluginRes.stdout);
+      const pluginParsed = JSON.parse(pluginRes.stdout);
+      assert.equal(pluginParsed.problems.length, 0);
+    } finally {
+      fs.rmSync(pluginClaudeDir, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(claudeDir, { recursive: true, force: true });
