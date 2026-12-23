@@ -25,7 +25,7 @@ Example:
 
 Use absolute ISO date `YYYY-MM-DD`. If the file already exists, append a new `## <HH:MM>` section. Keep each entry under ~80 lines.
 
-If `templatePath` is configured (`HANDOFF_TEMPLATE_PATH`, `CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH`, project `.handoff/config.json`, or user config) and the file is readable, `skills/handoff/scripts/write-log.js` (via `loadLogTemplate` in `hooks/handoff-config.js`) uses that file's template instead of the default below. If the file is missing or unreadable, it falls back to this default template.
+If `templatePath` is configured (`HANDOFF_TEMPLATE_PATH`, `CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH`, project `.handoff/config.json`, or user config) and the file is readable, `skills/handoff/scripts/write-log.js` (via `loadLogTemplate` in `scripts/handoff-config.js`) uses that file's template instead of the default below. If the file is missing or unreadable, it falls back to this default template.
 
 Required headings, in exact order:
 

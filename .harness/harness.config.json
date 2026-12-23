@@ -19,7 +19,7 @@
     "dir": "C:/worktrees",
     "integration": {
       "path": "C:/worktrees/handoff-integration",
-      "branch": "harness/v0.1.0"
+      "branch": "harness/v0.1.1"
     },
     "setup": []
   },

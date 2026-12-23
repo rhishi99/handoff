@@ -67,3 +67,15 @@ Step 2 spends a little Claude quota because the plugin runs inside Claude Code. 
 - A task that keeps failing review is parked. Finish the others, then report once. Never fall back to Claude.
 - Never weaken or delete a test to pass a gate.
 - Ask the owner only about publishing, or a change to a decision above.
+
+## v0.1.1 - distribution
+
+Owner decision on 2026-12-22: npm and the Claude plugin directory first. Then Codex, Cursor, Antigravity, OpenCode,
+Copilot and the rest, using `docs/DISTRIBUTION.md`.
+
+- Order: H14 (installed skill is complete) -> H15 (npm package).
+- H14 fixes a v0.1.0 defect: the installer copied `SKILL.md` without its `references/` and `scripts/`.
+- Integration branch: `harness/v0.1.1`.
+- The owner approves the listing icon before the first directory submission, because it cannot be changed later.
+- Icon approved by the owner on 2026-12-22.
+- `npm publish` and the directory submission happen only after the owner's approval. `npm login` is an owner step.

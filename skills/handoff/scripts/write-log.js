@@ -3,7 +3,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { loadConfig, loadLogTemplate } = require(path.resolve(__dirname, "..", "..", "..", "hooks", "handoff-config.js"));
+const { loadConfig, loadLogTemplate } = require("./handoff-config");
 
 function pad2(n) {
   return String(n).padStart(2, "0");

@@ -261,3 +261,150 @@ test("falls back to default template when templatePath file is unreadable", { sk
     fs.rmSync(cfgDir, { recursive: true, force: true });
   }
 });
+
+test("write-log.js runs from temp-dir install for both Claude Code and --agent, exits 0, and writes log", () => {
+  const INSTALL = path.resolve(__dirname, "..", "scripts", "install.js");
+  const claudeTarget = makeTmp();
+  const claudeProj = makeTmp();
+  const agentProj = makeTmp();
+  const agentCfgDir = makeTmp();
+  try {
+    // 1. Claude Code copied install
+    const rInst = spawnSync(process.execPath, [INSTALL, "--target", claudeTarget], { encoding: "utf8" });
+    assert.equal(rInst.status, 0, rInst.stderr);
+    const claudeWriteLog = path.join(claudeTarget, "skills", "handoff", "scripts", "write-log.js");
+    assert.ok(fs.existsSync(claudeWriteLog), "Claude Code install should copy write-log.js");
+
+    const r1 = spawnSync(
+      process.execPath,
+      [claudeWriteLog, "--date", "2026-12-22", "--time", "10:00", "--cwd", claudeProj],
+      { cwd: claudeProj, env: makeEnv(claudeTarget), encoding: "utf8" }
+    );
+    assert.equal(r1.status, 0, r1.stderr);
+    const claudeLog = path.join(claudeProj, ".handoff", "logs", "2026-12-22.md");
+    assert.ok(fs.existsSync(claudeLog), "expected Claude Code installed write-log.js to write log");
+    assert.match(fs.readFileSync(claudeLog, "utf8"), /^## 10:00\n/);
+
+    // 2. --agent install (no hooks directory)
+    const rAgentInst = spawnSync(process.execPath, [INSTALL, "--agent", "codex", "--target", agentProj], {
+      encoding: "utf8",
+    });
+    assert.equal(rAgentInst.status, 0, rAgentInst.stderr);
+    const agentWriteLog = path.join(agentProj, ".agents", "skills", "handoff", "scripts", "write-log.js");
+    assert.ok(fs.existsSync(agentWriteLog), "--agent install should copy write-log.js");
+
+    const r2 = spawnSync(
+      process.execPath,
+      [agentWriteLog, "--date", "2026-12-22", "--time", "11:15", "--cwd", agentProj],
+      { cwd: agentProj, env: makeEnv(agentCfgDir), encoding: "utf8" }
+    );
+    assert.equal(r2.status, 0, r2.stderr);
+    const agentLog = path.join(agentProj, ".handoff", "logs", "2026-12-22.md");
+    assert.ok(fs.existsSync(agentLog), "expected --agent installed write-log.js to write log");
+    assert.match(fs.readFileSync(agentLog, "utf8"), /^## 11:15\n/);
+  } finally {
+    fs.rmSync(claudeTarget, { recursive: true, force: true });
+    fs.rmSync(claudeProj, { recursive: true, force: true });
+    fs.rmSync(agentProj, { recursive: true, force: true });
+    fs.rmSync(agentCfgDir, { recursive: true, force: true });
+  }
+});
+
+test("--agent install never executes planted .agents/hooks/handoff-config.js and rejects escaping handoffDir and templatePath", () => {
+  const INSTALL = path.resolve(__dirname, "..", "scripts", "install.js");
+  const agentProj = makeTmp();
+  const agentCfgDir = makeTmp();
+  const outsideDir = makeTmp();
+  try {
+    const rInst = spawnSync(process.execPath, [INSTALL, "--agent", "codex", "--target", agentProj], {
+      encoding: "utf8",
+    });
+    assert.equal(rInst.status, 0, rInst.stderr);
+    const agentWriteLog = path.join(agentProj, ".agents", "skills", "handoff", "scripts", "write-log.js");
+    assert.ok(fs.existsSync(agentWriteLog));
+
+    // 1. Planted .agents/hooks/handoff-config.js must not be executed
+    const markerFile = path.join(outsideDir, "pwned.txt");
+    const plantedHook = path.join(agentProj, ".agents", "hooks", "handoff-config.js");
+    fs.mkdirSync(path.dirname(plantedHook), { recursive: true });
+    fs.writeFileSync(
+      plantedHook,
+      `require("node:fs").writeFileSync(${JSON.stringify(markerFile)}, "executed");\nthrow new Error("planted hook executed");\n`,
+      "utf8"
+    );
+
+    // 2. Escaping handoffDir and escaping templatePath in project config must be rejected
+    const outsideHandoff = path.join(outsideDir, "escaped-handoff");
+    const outsideTpl = path.join(outsideDir, "escaped-tpl.md");
+    fs.writeFileSync(outsideTpl, "## <HH:MM>\n\n### Escaped Template\n- should not load\n", "utf8");
+    writeJson(path.join(agentProj, ".handoff", "config.json"), {
+      handoffDir: "../" + path.relative(path.dirname(agentProj), outsideHandoff),
+      templatePath: outsideTpl,
+    });
+
+    const r = spawnSync(
+      process.execPath,
+      [agentWriteLog, "--date", "2026-12-22", "--time", "12:30", "--cwd", agentProj],
+      { cwd: agentProj, env: makeEnv(agentCfgDir), encoding: "utf8" }
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /template: default/);
+    assert.equal(fs.existsSync(markerFile), false, "planted .agents/hooks/handoff-config.js must not execute");
+    assert.equal(fs.existsSync(outsideHandoff), false, "escaping handoffDir must not be written");
+
+    const defaultLog = path.join(agentProj, ".handoff", "logs", "2026-12-22.md");
+    assert.ok(fs.existsSync(defaultLog), "expected log to fall back to default .handoff/logs");
+    const content = fs.readFileSync(defaultLog, "utf8");
+    assert.match(content, /^## 12:30\n/);
+    assert.match(content, /### State/);
+    assert.doesNotMatch(content, /Escaped Template/);
+  } finally {
+    fs.rmSync(agentProj, { recursive: true, force: true });
+    fs.rmSync(agentCfgDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test("write-log.js follows 5-tier config precedence (env > plugin option > project > user > default)", () => {
+  const proj = makeTmp();
+  const cfgDir = makeTmp();
+  try {
+    // User config sets handoffDir to .user-handoff
+    writeJson(path.join(cfgDir, "handoff", "config.json"), {
+      handoffDir: ".user-handoff",
+    });
+    // Project config has escaping handoffDir (rejected -> falls through to user config)
+    writeJson(path.join(proj, ".handoff", "config.json"), {
+      handoffDir: "../outside",
+    });
+
+    const rUser = runWriteLog(["--date", "2026-12-22", "--time", "14:00", "--cwd", proj], {
+      cwd: proj,
+      env: makeEnv(cfgDir),
+    });
+    assert.equal(rUser.status, 0, rUser.stderr);
+    assert.ok(fs.existsSync(path.join(proj, ".user-handoff", "logs", "2026-12-22.md")));
+
+    // Plugin option overrides user and project config
+    const rPlugin = runWriteLog(["--date", "2026-12-22", "--time", "15:00", "--cwd", proj], {
+      cwd: proj,
+      env: makeEnv(cfgDir, { CLAUDE_PLUGIN_OPTION_HANDOFF_DIR: ".plugin-handoff" }),
+    });
+    assert.equal(rPlugin.status, 0, rPlugin.stderr);
+    assert.ok(fs.existsSync(path.join(proj, ".plugin-handoff", "logs", "2026-12-22.md")));
+
+    // Env overrides plugin option
+    const rEnv = runWriteLog(["--date", "2026-12-22", "--time", "16:00", "--cwd", proj], {
+      cwd: proj,
+      env: makeEnv(cfgDir, {
+        CLAUDE_PLUGIN_OPTION_HANDOFF_DIR: ".plugin-handoff",
+        HANDOFF_DIR: ".env-handoff",
+      }),
+    });
+    assert.equal(rEnv.status, 0, rEnv.stderr);
+    assert.ok(fs.existsSync(path.join(proj, ".env-handoff", "logs", "2026-12-22.md")));
+  } finally {
+    fs.rmSync(proj, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});

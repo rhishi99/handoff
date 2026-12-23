@@ -1,9 +1,25 @@
 {
-  "name": "handoff",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@rhishi99/handoff",
+  "version": "0.1.1",
   "description": "Session handoff skill and token-aware session guard for Claude Code",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rhishi99/handoff.git"
+  },
+  "bin": {
+    "handoff": "scripts/cli.js"
+  },
+  "files": [
+    "scripts/cli.js",
+    "scripts/install.js",
+    "scripts/doctor.js",
+    "hooks/",
+    "skills/"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=18"
   },
