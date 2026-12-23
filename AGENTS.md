@@ -10,5 +10,6 @@
 
 ## Who does the work
 
-Owner decision, 2026-12-23: Claude does the work, one task at a time, in the order given in `docs/plans/v0.2.0.md`.
-Do not start the harness in `.harness/`; its queue is kept as history.
+Owner decision, 2026-12-23 (evening, replaces the same-day "Claude does the work" decision): the overnight agy chain in
+`.harness/chain/` builds `docs/plans/v0.2.0.md`, one task at a time. Claude reviews the result and handles the release.
+Do not start the old harness (`.harness/run.sh`); its queue is kept as history.

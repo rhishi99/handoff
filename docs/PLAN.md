@@ -31,7 +31,7 @@ It is not releasable yet: the draft tests miss the defects below, found by probi
 - Plugin skill name is `/handoff:handoff`; copied skill is `/handoff`. Messages must name the right one.
 - Tests run with `node --test` (no glob). Zero dependencies.
 - v0.1.0 includes full configuration, doctor, skill quality and portability (H8-H13), by owner decision on 2026-12-19.
-- Since 2026-12-23 Claude does the work and the harness is not used. See `AGENTS.md`.
+- v0.2.0 is built by the agy chain in `.harness/chain/`; the old harness is not used. See `AGENTS.md`.
 
 ## Configuration and portability
 
