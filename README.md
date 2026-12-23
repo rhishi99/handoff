@@ -63,6 +63,14 @@ Restart at 150k and you have read fewer tokens in total by the 7th step after it
 
 *Method: one developer, 507 interactive Claude Code sessions, 17,441 steps, 1.48 billion input tokens, 23 November to 23 December 2026; automated runs and subagent steps excluded; most sessions were already stopped early (median peak 109k). Restart figures are a model, not a measurement: the note takes 3 steps at full context with 3k output, and the new session writes 65k tokens to the 1-hour cache. [Price weights](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).*
 
+### Measure your own sessions
+
+```bash
+handoff stats
+```
+
+(Or `node scripts/stats.js` from a repo clone; add `--split YYYY-MM-DD` to compare sessions started before and from a date, or `--json` for JSON.) It runs locally, reads your transcripts read-only, and sends nothing.
+
 ## Quick Start
 
 Choose **one** install method at a time (copied install or plugin, never both together; running both registers duplicate hooks on every turn).

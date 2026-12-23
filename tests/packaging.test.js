@@ -387,10 +387,10 @@ test("no README or docs text puts a bundled image path in backticks or a code bl
   }
 });
 
-test("CHANGELOG.md has a 0.1.2 entry", () => {
+test("CHANGELOG.md has release entries and Unreleased entry", () => {
   const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
+  assert.match(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must have an Unreleased entry");
   assert.match(content, /^##\s+\[?0\.1\.2\]?/m, "CHANGELOG.md must have a 0.1.2 entry");
   assert.match(content, /^##\s+\[?0\.1\.1\]?/m, "CHANGELOG.md must have a 0.1.1 entry");
   assert.match(content, /^##\s+\[?0\.1\.0\]?/m, "CHANGELOG.md must have a 0.1.0 entry");
-  assert.doesNotMatch(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must not keep old Unreleased heading");
 });

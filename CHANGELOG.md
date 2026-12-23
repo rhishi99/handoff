@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Local `handoff stats` command (`scripts/stats.js`) to measure Claude Code sessions read-only with bucket breakdowns, `--since`, `--until`, `--split`, `--include-automated`, `--dir`, and `--json`, sending no data.
+
 ## [0.1.2] - 2026-12-23
 
 ### Fixed
