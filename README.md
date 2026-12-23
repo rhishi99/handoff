@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="https://rhishi99.github.io/handoff/">Website</a> &#183;
+  <a href="#numbers">Numbers</a> &#183;
   <a href="#quick-start">Quick Start</a> &#183;
   <a href="#how-it-works">How It Works</a> &#183;
   <a href="#configuration">Configuration</a> &#183;
@@ -37,6 +38,37 @@ A long Claude Code session re-reads its full conversation history on every turn,
 
 - **Local and dependency-free:** Node.js >= 18, standard library only, zero npm dependencies, zero model calls. Nothing is sent over the network: all hook reads and state stay on your local disk.
 - **Cost guard, not a security sandbox:** `session-length-guard` fails open (exits `0` with no output) on internal errors so a hook issue never locks you out of your session.
+
+## Numbers
+
+**142 : 1** — Input tokens Claude read for every token it wrote.
+
+**38k tokens** — Median context of a session at its first model call (check your own with `/context`).
+
+### What one model call reads, by session depth
+
+One model call is one step of Claude, such as one tool use.
+
+| Session depth | Tokens read per call | Notes |
+| --- | --- | --- |
+| 50-100k | 75k | |
+| 100-150k | 115k | |
+| 150-200k | 169k | 2.25x the 50-100k call |
+| over 300k | 332k | 4.4x, only 27 calls |
+
+### When a restart pays for itself
+
+These numbers are model calls still to come after the restart.
+
+| Restart at | To read fewer tokens | To cost less on Opus 5.6 / Sonnet 5.6 | To cost less on models with 0.1x cache reads |
+| --- | --- | --- | --- |
+| 150k | 6 | 39 | 22 |
+| 200k | 5 | 26 | 15 |
+| 300k | 4 | 16 | 10 |
+
+> **Read this before quoting:** Replaying the measured sessions with a restart at 150k read only 1 to 3 percent fewer input tokens and did not lower the price-weighted cost, because only 3.3 percent of calls ran past 150k. Restarting at 100k raised the cost. The gain is in sessions that would otherwise run long.
+
+*Method: one developer, 928 Claude Code sessions, 24,420 model calls, 2.0 billion input tokens, 23 November to 23 December 2026, subagent calls excluded, sessions already stopped early (median peak 101k). Break-even assumes the note takes 3 calls at full depth with 3k output, and the new session writes 65k tokens to the 1-hour cache. [Price weights](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).*
 
 ## Quick Start
 
