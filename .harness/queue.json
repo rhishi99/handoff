@@ -448,7 +448,8 @@
         "A visible \"Read this before quoting\" note says: replaying the measured sessions with a restart at 150k read only 1 to 3 percent fewer input tokens and did not lower the price-weighted cost, because only 3.3 percent of calls ran past 150k. Restarting at 100k raised the cost. The gain is in sessions that would otherwise run long",
         "Method line: one developer, 928 Claude Code sessions, 24,420 model calls, 2.0 billion input tokens, 23 November to 23 December 2026, subagent calls excluded, sessions already stopped early (median peak 101k). Break-even assumes the note takes 3 calls at full depth with 3k output, and the new session writes 65k tokens to the 1-hour cache. Price weights link to https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
         "The site section reuses the existing CSS variables, type scale and .wrap/.head patterns, reads well in light and dark and at 360px width with no horizontal page scroll, and uses no new font, image, script or external request",
-        "node --test and node scripts/hygiene.js pass"
+        "node --test and node scripts/hygiene.js pass",
+        "At 360px width all five header nav links are fully visible: .bar nav wraps (flex-wrap with a small row gap) instead of being clipped by .hero overflow-x:clip"
       ],
       "dependsOn": [
         "h16-release-fixes"
