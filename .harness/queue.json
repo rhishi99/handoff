@@ -540,7 +540,7 @@
     {
       "id": "h21-comparison",
       "title": "Publish the before/after result and a comparison table",
-      "enabled": true,
+      "enabled": false,
       "complexity": "standard",
       "goal": "Add a measured before/after result and a comparison with popular alternatives to README.md and site/index.html. Use only the facts below, exactly. Add no other claim, and never say best, first or only.",
       "scope": [
