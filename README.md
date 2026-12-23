@@ -41,34 +41,27 @@ A long Claude Code session re-reads its full conversation history on every turn,
 
 ## Numbers
 
-**142 : 1** — Input tokens Claude read for every token it wrote.
+**2.25x** — One step at 150-200k context reads 2.25x the input tokens of one step at 50-100k.
 
-**38k tokens** — Median context of a session at its first model call (check your own with `/context`).
+### What one step reads, by context size
 
-### What one model call reads, by session depth
+A step is one model call, such as one tool use.
 
-One model call is one step of Claude, such as one tool use.
-
-| Session depth | Tokens read per call | Notes |
+| Context size | Input tokens read per step | Compared with 50-100k |
 | --- | --- | --- |
-| 50-100k | 75k | |
-| 100-150k | 115k | |
-| 150-200k | 169k | 2.25x the 50-100k call |
-| over 300k | 332k | 4.4x, only 27 calls |
+| 50-100k | 75k | 1x |
+| 100-150k | 116k | 1.55x |
+| 150-200k | 168k | 2.25x |
+| 200-300k | 219k | 2.9x |
+| over 300k | 333k | 4.5x (only 26 steps) |
 
-### When a restart pays for itself
+### When a restart pays off
 
-These numbers are model calls still to come after the restart.
+Restart at 150k and you have read fewer tokens in total by the 7th step after it; at 200k or 300k, by the 5th. Cost takes longer, because cached input is cheap: on Opus and Sonnet 5.5 and 5.6 it is the 40th step at 150k, the 26th at 200k and the 17th at 300k.
 
-| Restart at | To read fewer tokens | To cost less on Opus 5.6 / Sonnet 5.6 | To cost less on models with 0.1x cache reads |
-| --- | --- | --- | --- |
-| 150k | 6 | 39 | 22 |
-| 200k | 5 | 26 | 15 |
-| 300k | 4 | 16 | 10 |
+> **What this does not show:** handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens and cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long.
 
-> **Read this before quoting:** Replaying the measured sessions with a restart at 150k read only 1 to 3 percent fewer input tokens and did not lower the price-weighted cost, because only 3.3 percent of calls ran past 150k. Restarting at 100k raised the cost. The gain is in sessions that would otherwise run long.
-
-*Method: one developer, 928 Claude Code sessions, 24,420 model calls, 2.0 billion input tokens, 23 November to 23 December 2026, subagent calls excluded, sessions already stopped early (median peak 101k). Break-even assumes the note takes 3 calls at full depth with 3k output, and the new session writes 65k tokens to the 1-hour cache. [Price weights](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).*
+*Method: one developer, 507 interactive Claude Code sessions, 17,441 steps, 1.48 billion input tokens, 23 November to 23 December 2026; automated runs and subagent steps excluded; most sessions were already stopped early (median peak 109k). Restart figures are a model, not a measurement: the note takes 3 steps at full context with 3k output, and the new session writes 65k tokens to the 1-hour cache. [Price weights](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).*
 
 ## Quick Start
 

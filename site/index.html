@@ -253,27 +253,23 @@ footer svg{display:block;width:min(100%,560px);height:auto}
 
 /* numbers */
 .numbers{background:var(--band)}
-.stat-row{display:grid;gap:32px clamp(40px,5vw,80px);padding-bottom:clamp(40px,5vw,64px);border-bottom:1px solid var(--muted)}
+.stat-hero{padding-bottom:clamp(40px,5vw,64px);border-bottom:1px solid var(--muted)}
 .stat-hero b{display:block;font-stretch:78%;font-weight:740;font-size:clamp(3.5rem,8.5vw,7.25rem);line-height:.95;letter-spacing:-.022em}
-.stat-sub b{display:block;font-stretch:78%;font-weight:720;font-size:clamp(2rem,3.8vw,3.25rem);line-height:1;letter-spacing:-.018em}
-.stat-hero p,.stat-sub p{margin-top:12px;max-width:44ch}
-.num-tables{display:grid;gap:clamp(48px,6vw,80px);margin-top:clamp(40px,5vw,64px)}
+.stat-hero p{margin-top:12px;max-width:44ch}
+.num-tables{display:grid;gap:clamp(40px,5vw,64px);margin-top:clamp(40px,5vw,64px)}
 .num-block h3{margin-bottom:10px}
-.num-block>p{margin-bottom:24px;color:var(--muted);max-width:52ch}
+.num-block>p{max-width:64ch}
+.num-block>.num-sub{margin-bottom:24px;color:var(--muted);max-width:52ch}
 .num-table td,.num-table tbody th{border-color:var(--muted)}
 .num-table th{white-space:normal}
 .quote-note{margin-top:clamp(40px,5vw,64px);padding:clamp(18px,2.4vw,28px);background:var(--bg);border-left:4px solid var(--fg);max-width:72ch}
 .quote-note h3{font-size:clamp(1.125rem,1.6vw,1.375rem);margin-bottom:8px}
 .method-note{margin-top:24px;color:var(--muted);font-size:.9375rem;line-height:1.55;max-width:78ch}
-@media (min-width:960px){
-  .stat-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}
-}
 @media (max-width:639px){
   .num-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .num-table tr{display:grid;gap:8px;padding:16px 0;border-bottom:1px solid var(--muted)}
   .num-table tbody th{display:block;padding:0;border:0;font-weight:700;font-size:1.125rem;white-space:normal}
   .num-table td{display:flex;justify-content:space-between;gap:16px;padding:0;border:0;text-align:right}
-  .num-table td:empty{display:none}
   .num-table td::before{content:attr(data-label);text-align:left;color:var(--muted);font-family:Archivo,Arial,sans-serif;font-weight:400}
 }
 
@@ -312,42 +308,32 @@ footer svg{display:block;width:min(100%,560px);height:auto}
 <section class="numbers" id="numbers">
 <div class="wrap">
   <div class="head split"><h2>Numbers</h2><p class="lead">Measured across real sessions so you can see what each turn reads and when a restart pays off.</p></div>
-  <div class="stat-row">
-    <div class="stat-hero"><b>142 : 1</b><p>Input tokens Claude read for every token it wrote</p></div>
-    <div class="stat-sub"><b>38k tokens</b><p>Median context of a session at its first model call. Check your own with <code>/context</code>.</p></div>
-  </div>
+  <div class="stat-hero"><b>2.25x</b><p>One step at 150-200k context reads 2.25x the input tokens of one step at 50-100k</p></div>
   <div class="num-tables">
     <div class="num-block">
-      <h3>What one model call reads, by session depth</h3>
-      <p>One model call is one step of Claude, such as one tool use.</p>
+      <h3>What one step reads, by context size</h3>
+      <p class="num-sub">A step is one model call, such as one tool use.</p>
       <table class="num-table">
-        <thead><tr><th scope="col">Session depth</th><th scope="col">Tokens read per call</th><th scope="col">Notes</th></tr></thead>
+        <thead><tr><th scope="col">Context size</th><th scope="col">Input tokens read per step</th><th scope="col">Compared with 50-100k</th></tr></thead>
         <tbody>
-          <tr><th scope="row">50-100k</th><td class="num" data-label="Tokens read per call">75k</td><td data-label="Notes"></td></tr>
-          <tr><th scope="row">100-150k</th><td class="num" data-label="Tokens read per call">115k</td><td data-label="Notes"></td></tr>
-          <tr><th scope="row">150-200k</th><td class="num" data-label="Tokens read per call">169k</td><td data-label="Notes">2.25x the 50-100k call</td></tr>
-          <tr><th scope="row">over 300k</th><td class="num" data-label="Tokens read per call">332k</td><td data-label="Notes">4.4x, only 27 calls</td></tr>
+          <tr><th scope="row">50-100k</th><td class="num" data-label="Input tokens read per step">75k</td><td data-label="Compared with 50-100k">1x</td></tr>
+          <tr><th scope="row">100-150k</th><td class="num" data-label="Input tokens read per step">116k</td><td data-label="Compared with 50-100k">1.55x</td></tr>
+          <tr><th scope="row">150-200k</th><td class="num" data-label="Input tokens read per step">168k</td><td data-label="Compared with 50-100k">2.25x</td></tr>
+          <tr><th scope="row">200-300k</th><td class="num" data-label="Input tokens read per step">219k</td><td data-label="Compared with 50-100k">2.9x</td></tr>
+          <tr><th scope="row">over 300k</th><td class="num" data-label="Input tokens read per step">333k</td><td data-label="Compared with 50-100k">4.5x (only 26 steps)</td></tr>
         </tbody>
       </table>
     </div>
     <div class="num-block">
-      <h3>When a restart pays for itself</h3>
-      <p>These numbers are model calls still to come after the restart.</p>
-      <table class="num-table">
-        <thead><tr><th scope="col">Restart at</th><th scope="col">To read fewer tokens</th><th scope="col">To cost less on Opus 5.6 / Sonnet 5.6</th><th scope="col">To cost less on models with 0.1x cache reads</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">150k</th><td class="num" data-label="To read fewer tokens">6</td><td class="num" data-label="To cost less on Opus 5.6 / Sonnet 5.6">39</td><td class="num" data-label="To cost less on models with 0.1x cache reads">22</td></tr>
-          <tr><th scope="row">200k</th><td class="num" data-label="To read fewer tokens">5</td><td class="num" data-label="To cost less on Opus 5.6 / Sonnet 5.6">26</td><td class="num" data-label="To cost less on models with 0.1x cache reads">15</td></tr>
-          <tr><th scope="row">300k</th><td class="num" data-label="To read fewer tokens">4</td><td class="num" data-label="To cost less on Opus 5.6 / Sonnet 5.6">16</td><td class="num" data-label="To cost less on models with 0.1x cache reads">10</td></tr>
-        </tbody>
-      </table>
+      <h3>When a restart pays off</h3>
+      <p>Restart at 150k and you have read fewer tokens in total by the 7th step after it; at 200k or 300k, by the 5th. Cost takes longer, because cached input is cheap: on Opus and Sonnet 5.5 and 5.6 it is the 40th step at 150k, the 26th at 200k and the 17th at 300k.</p>
     </div>
   </div>
   <div class="quote-note">
-    <h3>Read this before quoting</h3>
-    <p>Replaying the measured sessions with a restart at 150k read only 1 to 3 percent fewer input tokens and did not lower the price-weighted cost, because only 3.3 percent of calls ran past 150k. Restarting at 100k raised the cost. The gain is in sessions that would otherwise run long.</p>
+    <h3>What this does not show</h3>
+    <p>handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens and cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long.</p>
   </div>
-  <p class="method-note">Method: one developer, 928 Claude Code sessions, 24,420 model calls, 2.0 billion input tokens, 23 November to 23 December 2026, subagent calls excluded, sessions already stopped early (median peak 101k). Break-even assumes the note takes 3 calls at full depth with 3k output, and the new session writes 65k tokens to the 1-hour cache. <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Price weights</a>.</p>
+  <p class="method-note">Method: one developer, 507 interactive Claude Code sessions, 17,441 steps, 1.48 billion input tokens, 23 November to 23 December 2026; automated runs and subagent steps excluded; most sessions were already stopped early (median peak 109k). Restart figures are a model, not a measurement: the note takes 3 steps at full context with 3k output, and the new session writes 65k tokens to the 1-hour cache. <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Price weights</a>.</p>
 </div>
 </section>
 
