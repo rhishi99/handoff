@@ -58,6 +58,9 @@ const PATH_RE =
 const EXIT_CODE_LINE_RE =
   /^\s*(?:error:\s*)?(?:command failed with )?(?:exit(?:ed with)? (?:code|status)|status)[: ]+(\d+)\s*$/i;
 
+const SHELL_MARKER_LINE_RE =
+  /^\s*(?:\(Bash (?:returned|completed with) no output\)\s*$|Shell cwd was reset to )/;
+
 const EXPECTED_DIFF_ERROR_RE =
   /\b(?:no such file|permission denied|invalid option|unknown option|unrecognized option|unrecognized argument|command not found|not recognized|syntax error|fatal:|usage:|cannot access|cannot open|failed to|error:)\b|^(?:grep|rg|diff|test):\s/im;
 
@@ -568,6 +571,9 @@ function parseExitCode(output) {
     const m = line.match(EXIT_CODE_LINE_RE);
     if (m && code === null) {
       code = Number(m[1]);
+      continue;
+    }
+    if (SHELL_MARKER_LINE_RE.test(line)) {
       continue;
     }
     remaining.push(line);

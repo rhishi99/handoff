@@ -1693,3 +1693,137 @@ test("keeps tool result text in memory only when is_error is true", async () => 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("treats Claude Code empty-output and cwd-reset marker lines as no output", () => {
+  const learnings = require(LEARNINGS_PATH);
+
+  // Exact marker lines after Exit code 1 mean no output for grep, rg, and test
+  assert.equal(
+    learnings.isExpectedFailure(
+      "grep",
+      "grep foo src/a.js",
+      "Exit code 1\n\n\n(Bash returned no output)"
+    ),
+    true
+  );
+  assert.equal(
+    learnings.isExpectedFailure(
+      "rg",
+      "rg bar src/a.js",
+      "Exit code 1\n(Bash completed with no output)"
+    ),
+    true
+  );
+  assert.equal(
+    learnings.isExpectedFailure(
+      "test",
+      "test -f a.txt",
+      "Exit code 1\n(Bash returned no output)\nShell cwd was reset to /tmp/repo"
+    ),
+    true
+  );
+  assert.equal(
+    learnings.isExpectedFailure(
+      "test",
+      "[ -d missing ]",
+      "Exit code 1\nShell cwd was reset to /tmp/repo"
+    ),
+    true
+  );
+  assert.equal(
+    learnings.isExpectedFailure(
+      "grep",
+      "grep foo src/a.js",
+      "Exit code 1\r\n  (Bash returned no output)  \r\n  Shell cwd was reset to C:\\repo"
+    ),
+    true
+  );
+
+  // Lines that only contain a marker phrase inside other output must stay
+  assert.equal(
+    learnings.isExpectedFailure(
+      "grep",
+      "grep foo src/a.js",
+      "Exit code 1\nsrc/a.js:1: // (Bash returned no output)"
+    ),
+    false
+  );
+  assert.equal(
+    learnings.isExpectedFailure(
+      "rg",
+      "rg bar src/a.js",
+      "Exit code 1\n(Bash completed with no output) trailing"
+    ),
+    false
+  );
+  assert.equal(
+    learnings.isExpectedFailure(
+      "test",
+      "test -f a.txt",
+      "Exit code 1\nnote: Shell cwd was reset to /tmp/repo"
+    ),
+    false
+  );
+
+  // Real error text next to a marker is still counted
+  assert.equal(
+    learnings.isExpectedFailure(
+      "grep",
+      "grep foo missing.txt",
+      "Exit code 1\n(Bash returned no output)\ngrep: missing.txt: No such file or directory"
+    ),
+    false
+  );
+  assert.equal(
+    learnings.isExpectedFailure(
+      "grep",
+      "grep foo src/a.js",
+      "Exit code 2\n(Bash returned no output)"
+    ),
+    false
+  );
+
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const projects = path.join(tmp, "projects");
+
+    const mk = (id, command, output, sessionId) =>
+      callPair({ id, command, output, isError: true, sessionId });
+
+    writeJsonl(path.join(projects, "proj", "s1.jsonl"), [
+      ...mk("m1", "grep nope app.js", "Exit code 1\n\n\n(Bash returned no output)", "s-1"),
+      ...mk("m2", "grep nope app.js", "Exit code 1\n\n\n(Bash returned no output)", "s-1"),
+      ...mk("c1", "rg nope app.js", "Exit code 1\n(Bash completed with no output)\nShell cwd was reset to /repo", "s-1"),
+      ...mk("c2", "rg nope app.js", "Exit code 1\n(Bash completed with no output)\nShell cwd was reset to /repo", "s-1"),
+      ...mk("t1", "test -f target.txt", "Exit code 1\nShell cwd was reset to /repo", "s-1"),
+      ...mk("t2", "test -f target.txt", "Exit code 1\nShell cwd was reset to /repo", "s-1"),
+      // Real error next to marker -> reported
+      ...mk("e1", "grep foo missing.txt", "Exit code 1\n(Bash returned no output)\ngrep: missing.txt: No such file or directory", "s-1"),
+      ...mk("e2", "grep foo missing.txt", "Exit code 1\n(Bash returned no output)\ngrep: missing.txt: No such file or directory", "s-1"),
+      // Marker phrase inside other output -> reported
+      ...mk("p1", "grep marker notes.txt", "Exit code 1\nline: (Bash returned no output)", "s-1"),
+      ...mk("p2", "grep marker notes.txt", "Exit code 1\nline: (Bash returned no output)", "s-1"),
+    ]);
+
+    writeJsonl(path.join(projects, "proj", "s2.jsonl"), [
+      ...mk("m3", "grep nope app.js", "Exit code 1\n\n\n(Bash returned no output)", "s-2"),
+      ...mk("c3", "rg nope app.js", "Exit code 1\n(Bash completed with no output)\nShell cwd was reset to /repo", "s-2"),
+      ...mk("t3", "test -f target.txt", "Exit code 1\nShell cwd was reset to /repo", "s-2"),
+      ...mk("e3", "grep foo missing.txt", "Exit code 1\n(Bash returned no output)\ngrep: missing.txt: No such file or directory", "s-2"),
+      ...mk("p3", "grep marker notes.txt", "Exit code 1\nline: (Bash returned no output)", "s-2"),
+    ]);
+
+    const res = runLearnings(["scan", "--dir", projects, "--json"], makeEnv(claudeDir));
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+
+    assert.equal(data.groups.length, 2, JSON.stringify(data.groups, null, 2));
+    assert.deepEqual(
+      data.groups.map((g) => `${g.program}:${g.kind}`).sort(),
+      ["grep:other", "grep:path"]
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
