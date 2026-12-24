@@ -48,6 +48,8 @@ test("defaults when no config file or obsidian-memory exists", () => {
     assert.equal(cfg.enabled, true);
     assert.equal(cfg.resume, true);
     assert.equal(cfg.autoSave, true);
+    assert.equal(cfg.learnings, false);
+    assert.equal(cfg.learningsEveryDays, 7);
     assert.equal(cfg.layout, "default");
     assert.equal(cfg.handoffDir, ".handoff");
     assert.equal(cfg.handoffAbsDir, path.resolve(dir, ".handoff"));
@@ -475,6 +477,8 @@ test("wrong type for every config key falls back to that key's default only", ()
     ["enabled", "true", true],
     ["resume", 1, true],
     ["autoSave", "false", true],
+    ["learnings", "true", false],
+    ["learningsEveryDays", 91, 7],
     ["layout", 42, "default"],
     ["handoffDir", 123, ".handoff"],
     ["mode", true, "block"],
@@ -766,5 +770,81 @@ test("templatePath replaces the log template and missing files fall back to defa
     fs.rmSync(proj, { recursive: true, force: true });
     fs.rmSync(cfgDir, { recursive: true, force: true });
     fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test("learnings and learningsEveryDays are user-only and enforce 1..90 range", () => {
+  const proj = makeTmp();
+  const cfgDir = makeTmp();
+  try {
+    // Project config cannot set learnings or learningsEveryDays
+    writeJson(path.join(proj, ".handoff", "config.json"), {
+      learnings: true,
+      learningsEveryDays: 14,
+    });
+    const projOnly = loadConfig({ cwd: proj, env: makeEnv(cfgDir) });
+    assert.equal(projOnly.learnings, false);
+    assert.equal(projOnly.learningsEveryDays, 7);
+
+    // User config IS honored
+    writeJson(path.join(cfgDir, "handoff", "config.json"), {
+      learnings: true,
+      learningsEveryDays: 1,
+    });
+    const withUser = loadConfig({ cwd: proj, env: makeEnv(cfgDir) });
+    assert.equal(withUser.learnings, true);
+    assert.equal(withUser.learningsEveryDays, 1);
+
+    // Out-of-range values fall back to the next valid source (or default)
+    const badRangeEnv = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, {
+        HANDOFF_LEARNINGS_EVERY_DAYS: "0",
+        CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS: "91",
+      }),
+    });
+    assert.equal(badRangeEnv.learningsEveryDays, 1);
+
+    const emptyCfgDir = makeTmp();
+    try {
+      for (const bad of [0, -5, 91, 7.5, "7", true, null]) {
+        writeJson(path.join(emptyCfgDir, "handoff", "config.json"), { learningsEveryDays: bad });
+        const cfg = loadConfig({ cwd: proj, env: makeEnv(emptyCfgDir) });
+        assert.equal(cfg.learningsEveryDays, 7, `invalid value ${JSON.stringify(bad)} must default to 7`);
+      }
+      for (const good of [1, 7, 90]) {
+        writeJson(path.join(emptyCfgDir, "handoff", "config.json"), { learningsEveryDays: good });
+        const cfg = loadConfig({ cwd: proj, env: makeEnv(emptyCfgDir) });
+        assert.equal(cfg.learningsEveryDays, good);
+      }
+    } finally {
+      fs.rmSync(emptyCfgDir, { recursive: true, force: true });
+    }
+
+    // Plugin options and env vars work
+    const fromPlugin = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, {
+        CLAUDE_PLUGIN_OPTION_LEARNINGS: "false",
+        CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS: "90",
+      }),
+    });
+    assert.equal(fromPlugin.learnings, false);
+    assert.equal(fromPlugin.learningsEveryDays, 90);
+
+    const fromEnv = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, {
+        CLAUDE_PLUGIN_OPTION_LEARNINGS: "false",
+        CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS: "90",
+        HANDOFF_LEARNINGS: "true",
+        HANDOFF_LEARNINGS_EVERY_DAYS: "14",
+      }),
+    });
+    assert.equal(fromEnv.learnings, true);
+    assert.equal(fromEnv.learningsEveryDays, 14);
+  } finally {
+    fs.rmSync(proj, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
   }
 });

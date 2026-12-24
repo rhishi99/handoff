@@ -1,6 +1,6 @@
 # Configuration
 
-Zero configuration works out of the box. Every behaviour is controlled by the 18 keys below, validated strictly per key with schema definition in `schema/config.schema.json`.
+Zero configuration works out of the box. Every behaviour is controlled by the 20 keys below, validated strictly per key with schema definition in `schema/config.schema.json`.
 
 ## Precedence
 
@@ -20,6 +20,8 @@ Malformed JSON files or non-object `gate` / `messages` values are treated as `{}
 
 A cloned repository's `.handoff/config.json` must not silently loosen the block gate. When reading from **project config**, these values are ignored so user config, plugin options, and environment variables remain in control:
 
+- `learnings`
+- `learningsEveryDays`
 - `extraShell`
 - `gate.allowTools`
 - `handoffDir` when it resolves outside `projectRoot` (for example `../outside` or an absolute path outside the project)
@@ -34,6 +36,8 @@ Relative paths that remain inside `projectRoot` (for example `notes/handoff`) ar
 | `enabled` | `HANDOFF_ENABLED` | `CLAUDE_PLUGIN_OPTION_ENABLED` | `boolean` | `true` | yes | Enable or disable both guard and resume hooks. |
 | `resume` | `HANDOFF_RESUME` | `CLAUDE_PLUGIN_OPTION_RESUME` | `boolean` | `true` | yes | Emit a one-line resume pointer on `SessionStart` when a handoff file exists. |
 | `autoSave` | `HANDOFF_AUTO_SAVE` | `CLAUDE_PLUGIN_OPTION_AUTO_SAVE` | `boolean` | `true` | yes | Auto-save a redacted session summary on `SessionEnd` and `PreCompact` when `/handoff` was not run. |
+| `learnings` | `HANDOFF_LEARNINGS` | `CLAUDE_PLUGIN_OPTION_LEARNINGS` | `boolean` | `false` | no | Remind on `SessionStart` when a command review is due. The command always works when this is `false`. |
+| `learningsEveryDays` | `HANDOFF_LEARNINGS_EVERY_DAYS` | `CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS` | integer `1` to `90` | `7` | no | Whole number of days between command review reminders when `learnings` is `true`. |
 | `layout` | `HANDOFF_LAYOUT` | `CLAUDE_PLUGIN_OPTION_LAYOUT` | `"default" \| "obsidian"` | `"default"` (auto-detects `"obsidian"` if `obsidian-memory/` exists) | yes | Handoff directory layout. |
 | `handoffDir` | `HANDOFF_DIR` | `CLAUDE_PLUGIN_OPTION_HANDOFF_DIR` | `string` (non-empty) | `".handoff"` (`"obsidian-memory"` for obsidian layout) | inside `projectRoot` only | Handoff directory path. |
 | `mode` | `HANDOFF_MODE` | `CLAUDE_PLUGIN_OPTION_MODE` | `"block" \| "warn"` | `"block"` | yes | Block non-handoff tools at `blockTokens`, or warn only. |

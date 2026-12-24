@@ -76,14 +76,16 @@ function isValidConfigValue(def, value, fromEnv) {
       return typeof value === "boolean";
     }
     case "positiveInt": {
+      const min = def.min !== undefined ? def.min : 1;
+      const max = def.max !== undefined ? def.max : Infinity;
       if (fromEnv) {
         if (typeof value !== "string") return false;
         const trimmed = value.trim();
         if (!/^\d+$/.test(trimmed)) return false;
         const n = Number(trimmed);
-        return Number.isSafeInteger(n) && n > 0;
+        return Number.isSafeInteger(n) && n >= min && n <= max;
       }
-      return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+      return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
     }
     case "enum":
       return typeof value === "string" && def.values.includes(value);
@@ -104,6 +106,9 @@ function describeType(def) {
     case "boolean":
       return "a boolean (true or false)";
     case "positiveInt":
+      if (def.min !== undefined && def.max !== undefined) {
+        return `a whole number from ${def.min} to ${def.max}`;
+      }
       return "a positive integer";
     case "enum":
       return `one of: ${def.values.join(", ")}`;

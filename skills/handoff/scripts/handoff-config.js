@@ -63,6 +63,24 @@ const CONFIG_KEYS = Object.freeze([
     projectAllowed: true,
   }),
   Object.freeze({
+    key: "learnings",
+    env: "HANDOFF_LEARNINGS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_LEARNINGS",
+    type: "boolean",
+    default: false,
+    projectAllowed: false,
+  }),
+  Object.freeze({
+    key: "learningsEveryDays",
+    env: "HANDOFF_LEARNINGS_EVERY_DAYS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS",
+    type: "positiveInt",
+    min: 1,
+    max: 90,
+    default: 7,
+    projectAllowed: false,
+  }),
+  Object.freeze({
     key: "layout",
     env: "HANDOFF_LAYOUT",
     pluginOption: "CLAUDE_PLUGIN_OPTION_LAYOUT",
@@ -235,6 +253,10 @@ function resolveAutoNotePath(projectRoot, env = {}) {
   return path.join(resolveAutoDir(env), `${hash}.md`);
 }
 
+function resolveLessonsStatePath(env = {}) {
+  return path.join(resolveClaudeConfigDir(env), "handoff", "lessons", "state.json");
+}
+
 function normCase(p) {
   return process.platform === "win32" ? p.toLowerCase() : p;
 }
@@ -258,14 +280,16 @@ function parseValue(def, value, fromEnv) {
       return typeof value === "boolean" ? { ok: true, value } : { ok: false };
     }
     case "positiveInt": {
+      const min = def.min !== undefined ? def.min : 1;
+      const max = def.max !== undefined ? def.max : Infinity;
       if (fromEnv) {
         if (typeof value !== "string") return { ok: false };
         const trimmed = value.trim();
         if (!/^\d+$/.test(trimmed)) return { ok: false };
         const n = Number(trimmed);
-        return Number.isSafeInteger(n) && n > 0 ? { ok: true, value: n } : { ok: false };
+        return Number.isSafeInteger(n) && n >= min && n <= max ? { ok: true, value: n } : { ok: false };
       }
-      return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+      return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max
         ? { ok: true, value }
         : { ok: false };
     }
@@ -371,6 +395,8 @@ function loadConfig({ cwd = process.cwd(), env = process.env } = {}) {
     enabled: resolveKey("enabled", ctx),
     resume: resolveKey("resume", ctx),
     autoSave: resolveKey("autoSave", ctx),
+    learnings: resolveKey("learnings", ctx),
+    learningsEveryDays: resolveKey("learningsEveryDays", ctx),
     handoffDir,
     handoffAbsDir,
     layout,
@@ -503,5 +529,6 @@ module.exports = {
   resolveAutoDir,
   resolveAutoNotePath,
   resolveCurrentPointer,
+  resolveLessonsStatePath,
   isAllowedHandoffPath,
 };
