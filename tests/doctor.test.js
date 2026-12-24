@@ -366,6 +366,83 @@ test("doctor reports missing check-note.js for copied guard hook and does not fl
   }
 });
 
+test("doctor reports missing learnings skill files for copied and plugin installs", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  const fakePluginDir = makeTmp("handoff-doc-plug-");
+  try {
+    const installRes = runInstall(claudeDir, projectDir);
+    assert.equal(installRes.status, 0, installRes.stderr);
+
+    // 1. Healthy copied install has both learnings SKILL.md and scripts/learnings.js
+    const healthyRes = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(healthyRes.status, 0, healthyRes.stdout);
+
+    // 2. Delete scripts/learnings.js -> doctor reports missing-skill-script
+    const learningsScript = path.join(claudeDir, "skills", "handoff-learnings", "scripts", "learnings.js");
+    fs.unlinkSync(learningsScript);
+    const missingScriptRes = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(missingScriptRes.status, 1);
+    const missingScriptParsed = JSON.parse(missingScriptRes.stdout);
+    assert.ok(
+      missingScriptParsed.problems.some(
+        (p) => p.code === "missing-skill-script" && /learnings\.js/.test(p.message)
+      ),
+      "doctor must report missing handoff-learnings/scripts/learnings.js"
+    );
+
+    // 3. Delete entire handoff-learnings dir with learnings: true -> doctor reports missing-skill-script
+    fs.rmSync(path.join(claudeDir, "skills", "handoff-learnings"), { recursive: true, force: true });
+    writeJson(path.join(claudeDir, "handoff", "config.json"), { learnings: true });
+    const missingDirRes = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(missingDirRes.status, 1);
+    const missingDirParsed = JSON.parse(missingDirRes.stdout);
+    assert.ok(
+      missingDirParsed.problems.some(
+        (p) => p.code === "missing-skill-script" && /handoff-learnings/.test(p.message)
+      ),
+      "doctor must report missing handoff-learnings when learnings reminder is enabled"
+    );
+
+    // 4. Plugin install missing skills/learnings/SKILL.md or scripts/learnings.js
+    const pluginClaudeDir = makeTmp("handoff-doc-plugin-cfg-");
+    try {
+      for (const hookName of ["session-length-guard.js", "resume-pointer.js", "auto-save.js"]) {
+        const p = path.join(fakePluginDir, "hooks", hookName);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, "");
+      }
+      writeJson(path.join(pluginClaudeDir, "settings.json"), {
+        enabledPlugins: { "handoff@handoff-marketplace": true },
+      });
+      const pluginRes = runCli(["--json"], {
+        cwd: projectDir,
+        env: makeEnv(pluginClaudeDir, { CLAUDE_PLUGIN_ROOT: fakePluginDir }),
+      });
+      assert.equal(pluginRes.status, 1);
+      const pluginParsed = JSON.parse(pluginRes.stdout);
+      assert.ok(
+        pluginParsed.problems.some(
+          (p) => p.code === "missing-skill-script" && /skills[\\/]learnings[\\/]SKILL\.md/.test(p.message)
+        ),
+        "doctor must report missing plugin skills/learnings/SKILL.md"
+      );
+      assert.ok(
+        pluginParsed.problems.some(
+          (p) => p.code === "missing-skill-script" && /skills[\\/]learnings[\\/]scripts[\\/]learnings\.js/.test(p.message)
+        ),
+        "doctor must report missing plugin skills/learnings/scripts/learnings.js"
+      );
+    } finally {
+      fs.rmSync(pluginClaudeDir, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+    fs.rmSync(fakePluginDir, { recursive: true, force: true });
+  }
+});
+
 test("reports when both plugin and copied install are active", () => {
   const projectDir = makeTmp("handoff-doc-proj-");
   const claudeDir = makeTmp("handoff-doc-cfg-");

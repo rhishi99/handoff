@@ -267,6 +267,7 @@ function main() {
 
   if (opts.uninstall) {
     removePath(path.join(target, "skills", "handoff"), opts.dryRun);
+    removePath(path.join(target, "skills", "handoff-learnings"), opts.dryRun);
     removePath(path.join(target, "hooks", GUARD_NAME), opts.dryRun);
     removePath(path.join(target, "hooks", RESUME_NAME), opts.dryRun);
     removePath(path.join(target, "hooks", AUTO_SAVE_NAME), opts.dryRun);
@@ -285,6 +286,7 @@ function main() {
   }
 
   copyDir(path.join(REPO_ROOT, "skills", "handoff"), path.join(target, "skills", "handoff"), opts.dryRun);
+  copyDir(path.join(REPO_ROOT, "skills", "learnings"), path.join(target, "skills", "handoff-learnings"), opts.dryRun);
   removePath(path.join(target, "hooks", "handoff-config.js"), opts.dryRun);
 
   const copies = [

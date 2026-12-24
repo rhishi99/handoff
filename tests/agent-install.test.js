@@ -51,6 +51,8 @@ for (const agent of EXPECTED_AGENTS) {
       }
 
       const agentRoot = path.join(cwd, agent.skillDir.split("/")[0]);
+      assert.equal(fs.existsSync(path.join(agentRoot, "skills", "handoff-learnings")), false);
+      assert.equal(fs.existsSync(path.join(agentRoot, "skills", "learnings")), false);
       assert.equal(fs.existsSync(path.join(agentRoot, "hooks")), false);
       assert.equal(fs.existsSync(path.join(agentRoot, "settings.json")), false);
     } finally {

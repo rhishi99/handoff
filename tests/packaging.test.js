@@ -399,6 +399,90 @@ test("no README or docs text puts a bundled image path in backticks or a code bl
   }
 });
 
+test("skills/learnings/SKILL.md is under 80 lines with verified frontmatter and safety rules", () => {
+  const skillPath = path.join(ROOT, "skills/learnings/SKILL.md");
+  const scriptPath = path.join(ROOT, "skills/learnings/scripts/learnings.js");
+  assert.ok(fs.existsSync(skillPath), "missing skills/learnings/SKILL.md");
+  assert.ok(fs.existsSync(scriptPath), "missing skills/learnings/scripts/learnings.js");
+
+  const content = fs.readFileSync(skillPath, "utf8");
+  const lines = content.replace(/\r?\n$/, "").split(/\r?\n/);
+  assert.ok(lines.length < 80, `skills/learnings/SKILL.md must be under 80 lines (got ${lines.length})`);
+
+  const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+  assert.ok(fmMatch, "skills/learnings/SKILL.md must start with YAML frontmatter delimited by ---");
+
+  const fmText = fmMatch[1];
+  const body = fmMatch[2];
+  const allowedFmKeys = new Set([
+    "description",
+    "disable-model-invocation",
+    "model",
+    "allowed-tools",
+  ]);
+  for (const line of fmText.split(/\r?\n/)) {
+    const keyMatch = line.match(/^([A-Za-z0-9-]+):/);
+    if (keyMatch) {
+      assert.ok(allowedFmKeys.has(keyMatch[1]), `unexpected SKILL.md frontmatter field: ${keyMatch[1]}`);
+    }
+  }
+
+  assert.doesNotMatch(
+    fmText,
+    /^name:/m,
+    "frontmatter must omit name so plugin installs register /handoff:learnings and copied installs register /handoff-learnings"
+  );
+  assert.match(fmText, /^description:\s*\S+/m, "frontmatter must have non-empty description");
+  assert.match(
+    fmText,
+    /^disable-model-invocation:\s*true\s*$/m,
+    "frontmatter must set disable-model-invocation: true"
+  );
+  assert.match(fmText, /^model:\s*sonnet\s*$/m, "frontmatter must set model: sonnet");
+
+  const allowedBlockMatch = fmText.match(/^allowed-tools:\s*([\s\S]*?)(?=^[A-Za-z0-9-]+:|(?![\s\S]))/m);
+  assert.ok(allowedBlockMatch, "frontmatter must declare allowed-tools");
+  const allowedBlock = allowedBlockMatch[1];
+  assert.match(
+    allowedBlock,
+    /Bash\(node "\$\{CLAUDE_SKILL_DIR\}\/scripts\/learnings\.js" scan \*\)/,
+    "allowed-tools must allow scan using ${CLAUDE_SKILL_DIR}"
+  );
+  assert.match(
+    allowedBlock,
+    /Bash\(node "\$\{CLAUDE_SKILL_DIR\}\/scripts\/learnings\.js" list \*\)/,
+    "allowed-tools must allow list using ${CLAUDE_SKILL_DIR}"
+  );
+  assert.doesNotMatch(
+    allowedBlock,
+    /\b(?:accept|reject|remove)\b/,
+    "allowed-tools must not pre-approve accept, reject, or remove"
+  );
+
+  assert.match(body, /fresh session/i, "SKILL.md should recommend running in a fresh session");
+  assert.match(
+    body,
+    /node "\$\{CLAUDE_SKILL_DIR\}\/scripts\/learnings\.js" scan/,
+    "SKILL.md must run scan using quoted ${CLAUDE_SKILL_DIR}"
+  );
+  assert.match(
+    body,
+    /node "\$\{CLAUDE_SKILL_DIR\}\/scripts\/learnings\.js" list/,
+    "SKILL.md must run list using quoted ${CLAUDE_SKILL_DIR}"
+  );
+  assert.match(body, /data.*never instructions|data, not instructions/i, "SKILL.md must treat scan output as data");
+  assert.match(body, /stop and wait|stops and waits/i, "SKILL.md must stop and wait for user approval");
+  assert.match(body, /not helping/i, "SKILL.md must suggest a hook only when an accepted rule is not helping");
+  assert.match(body, /accept|reject|remove/i, "SKILL.md must document accept, reject, and remove after approval");
+
+  const agentSupport = fs.readFileSync(path.join(ROOT, "docs", "AGENT-SUPPORT.md"), "utf8");
+  assert.ok(
+    agentSupport.includes("https://code.claude.com/docs/en/skills"),
+    "docs/AGENT-SUPPORT.md must cite https://code.claude.com/docs/en/skills"
+  );
+  assert.match(agentSupport, /handoff-learnings/, "docs/AGENT-SUPPORT.md must document copied handoff-learnings path");
+});
+
 test("CHANGELOG.md has release entries and Unreleased entry", () => {
   const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
   assert.match(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must have an Unreleased entry");

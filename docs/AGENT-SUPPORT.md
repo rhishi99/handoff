@@ -27,6 +27,7 @@ For all other verified agents listed below, `node scripts/install.js --agent <na
   - OpenCode also reads `.claude/skills/` and `.agents/skills/` (project), and `~/.claude/skills/` and `~/.agents/skills/` (global).
   - GitHub Copilot also reads `.claude/skills/` and `.agents/skills/` (project), and `~/.agents/skills/` (personal).
 - **Bundled helper scripts:** `SKILL.md`, `references/`, `scripts/check-note.js`, `scripts/write-log.js`, and `scripts/handoff-config.js` are all self-contained inside `skills/handoff/`, so standalone `--agent` installs include everything needed to run `write-log.js` and `check-note.js`.
+- **Learnings skill (Claude Code only):** `skills/learnings/` omits frontmatter `name` so each install uses its directory name: `/handoff:learnings` in plugin installs and `/handoff-learnings` when copied to `skills/handoff-learnings/` by the Claude Code installer. Standalone `--agent` installs do not include it. It uses `${CLAUDE_SKILL_DIR}` (works in both plugin and copied installs), `disable-model-invocation: true`, `model: sonnet`, and `allowed-tools` limited to `scan` and `list` per https://code.claude.com/docs/en/skills (checked 2026-12-24).
 
 ## Usage
 
