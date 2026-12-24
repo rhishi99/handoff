@@ -3,6 +3,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { parseObsidianLogName } = require("./handoff-config");
 
 const CURRENT_MAX_LINES = 25;
 
@@ -80,7 +81,7 @@ const HEADING_INDEX = new Map(
 
 function isDatedLogFile(filePath) {
   const base = path.basename(filePath);
-  return /^\d{4}-\d{2}-\d{2}\.md$/.test(base) || /^handoff-\d{4}-\d{2}-\d{2}\.md$/.test(base);
+  return /^\d{4}-\d{2}-\d{2}\.md$/.test(base) || parseObsidianLogName(base) !== null;
 }
 
 function isCurrentFile(filePath) {

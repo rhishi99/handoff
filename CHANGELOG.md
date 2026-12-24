@@ -21,6 +21,7 @@ All notable changes to this project are documented in this file.
 ### Fixed
 
 - `handoff learnings scan` now skips leading `cd`, `pushd`, and `Set-Location` prefixes, leaves out expected test-runner failures even when output mentions "blocked by", filters individual calls by `--days`, keeps tool result text in memory only for errors, and exposes `learnings` and `learnings_every_days` in `.claude-plugin/plugin.json`.
+- Obsidian layout resume pointer (`resolveCurrentPointer`), `auto-save`, stale-note check, and `check-note.js` now recognize same-day `handoff-YYYY-MM-DD<suffix>.md` notes with an optional single lowercase letter suffix (latest date, then newest modification time, then later letter, while ignoring topic-prefixed names).
 
 ## [0.2.0] - 2026-12-24
 

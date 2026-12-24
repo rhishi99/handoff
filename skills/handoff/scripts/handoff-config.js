@@ -480,6 +480,15 @@ function toPosixRelative(projectRoot, absPath) {
   return absPath;
 }
 
+const OBSIDIAN_LOG_NAME_RE = /^handoff-(\d{4}-\d{2}-\d{2})([a-z]?)\.md$/;
+
+function parseObsidianLogName(name) {
+  if (typeof name !== "string") return null;
+  const match = OBSIDIAN_LOG_NAME_RE.exec(name);
+  if (!match) return null;
+  return { date: match[1], suffix: match[2] };
+}
+
 function resolveCurrentPointer(config) {
   const empty = { exists: false, path: null, displayPath: null, readHint: null };
   if (config.layout === "obsidian") {
@@ -490,17 +499,37 @@ function resolveCurrentPointer(config) {
     } catch {
       return empty;
     }
-    const dated = entries
-      .filter((name) => /^handoff-\d{4}-\d{2}-\d{2}\.md$/.test(name))
-      .sort()
-      .reverse();
-    for (const name of dated) {
+    const candidates = [];
+    for (const name of entries) {
+      const parsed = parseObsidianLogName(name);
+      if (!parsed) continue;
       const full = path.join(logsDir, name);
-      if (isNonEmptyFile(full)) {
+      let stat;
+      try {
+        stat = fs.statSync(full);
+      } catch {
+        continue;
+      }
+      if (!stat.isFile() || stat.size === 0) continue;
+      candidates.push({
+        full,
+        date: parsed.date,
+        suffix: parsed.suffix,
+        mtimeMs: stat.mtimeMs,
+      });
+    }
+    candidates.sort((a, b) => {
+      if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+      if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs;
+      if (a.suffix !== b.suffix) return a.suffix > b.suffix ? -1 : 1;
+      return 0;
+    });
+    for (const candidate of candidates) {
+      if (isNonEmptyFile(candidate.full)) {
         return {
           exists: true,
-          path: full,
-          displayPath: toPosixRelative(config.projectRoot, full),
+          path: candidate.full,
+          displayPath: toPosixRelative(config.projectRoot, candidate.full),
           readHint: "head -25",
         };
       }
@@ -526,6 +555,7 @@ module.exports = {
   isInsideDir,
   loadConfig,
   loadLogTemplate,
+  parseObsidianLogName,
   resolveAutoDir,
   resolveAutoNotePath,
   resolveCurrentPointer,

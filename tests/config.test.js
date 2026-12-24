@@ -229,6 +229,121 @@ test("resolveCurrentPointer handles default and obsidian layouts", () => {
   }
 });
 
+test("resolveCurrentPointer picks newest obsidian note with optional single lowercase suffix", () => {
+  const cfgDir = makeTmp();
+  const makeObsidianLogs = (files) => {
+    const obsDir = makeTmp();
+    const logs = path.join(obsDir, "obsidian-memory", "logs");
+    fs.mkdirSync(logs, { recursive: true });
+    for (const { name, content = "## Current\nnext", mtime } of files) {
+      const full = path.join(logs, name);
+      fs.writeFileSync(full, content, "utf8");
+      if (mtime) fs.utimesSync(full, mtime, mtime);
+    }
+    const obsCfg = loadConfig({ cwd: obsDir, env: makeEnv(cfgDir) });
+    return { obsDir, ptr: resolveCurrentPointer(obsCfg) };
+  };
+
+  try {
+    // 1. Suffix newer on the same date
+    {
+      const t1 = new Date("2026-12-24T09:00:00.000Z");
+      const t2 = new Date("2026-12-24T11:00:00.000Z");
+      const t3 = new Date("2026-12-24T14:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-24.md", mtime: t1 },
+        { name: "handoff-2026-12-24b.md", mtime: t2 },
+        { name: "handoff-2026-12-24e.md", mtime: t3 },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24e.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+    }
+
+    // 2. Plain note edited later than the suffix on the same date
+    {
+      const earlier = new Date("2026-12-24T10:00:00.000Z");
+      const later = new Date("2026-12-24T15:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-24b.md", mtime: earlier },
+        { name: "handoff-2026-12-24.md", mtime: later },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+    }
+
+    // 3. Older date with newer modification time still loses to latest date
+    {
+      const olderFileTime = new Date("2026-12-24T08:00:00.000Z");
+      const newerFileTime = new Date("2026-12-24T18:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-23e.md", mtime: newerFileTime },
+        { name: "handoff-2026-12-24.md", mtime: olderFileTime },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+    }
+
+    // 4. Names with other text or invalid suffixes stay ignored
+    {
+      const tOld = new Date("2026-12-24T08:00:00.000Z");
+      const tNew = new Date("2026-12-25T18:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-24b.md", mtime: tOld },
+        { name: "handoff-topic-2026-12-24.md", mtime: tNew },
+        { name: "handoff-2026-12-25B.md", mtime: tNew },
+        { name: "handoff-2026-12-25ab.md", mtime: tNew },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24b.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+
+      const onlyInvalid = makeObsidianLogs([
+        { name: "handoff-topic-2026-12-24.md", mtime: tNew },
+        { name: "handoff-2026-12-24B.md", mtime: tNew },
+        { name: "handoff-2026-12-24ab.md", mtime: tNew },
+      ]);
+      try {
+        assert.equal(onlyInvalid.ptr.exists, false);
+      } finally {
+        fs.rmSync(onlyInvalid.obsDir, { recursive: true, force: true });
+      }
+    }
+
+    // 5. Equal modification times on the same date pick the later letter
+    {
+      const sameTime = new Date("2026-12-24T12:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-24.md", mtime: sameTime },
+        { name: "handoff-2026-12-24b.md", mtime: sameTime },
+        { name: "handoff-2026-12-24e.md", mtime: sameTime },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24e.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+    }
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
 test("loadConfig resolves projectRoot from CLAUDE_PROJECT_DIR, then cwd, then process.cwd()", () => {
   const root = makeTmp();
   const cfgDir = makeTmp();

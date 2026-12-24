@@ -726,3 +726,53 @@ test("broken state.json leaves existing output unchanged", () => {
     fs.rmSync(cfgDir, { recursive: true, force: true });
   }
 });
+
+test("selects newer suffixed obsidian note and runs stale check against it", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  try {
+    const sha = initGitRepo(dir, "main");
+    const logs = path.join(dir, "obsidian-memory", "logs");
+    fs.mkdirSync(logs, { recursive: true });
+    const plain = path.join(logs, "handoff-2026-12-24.md");
+    const suffixed = path.join(logs, "handoff-2026-12-24b.md");
+    const ignored = path.join(logs, "handoff-topic-2026-12-24.md");
+    fs.writeFileSync(plain, "## Current\n- old plain\n");
+    fs.writeFileSync(
+      suffixed,
+      `## Current\n- **Live state:** branch \`main\` at \`${sha}\`, SECRET_BODY_LINE\n- **Next:** continue.\n`
+    );
+    fs.writeFileSync(ignored, "## Current\n- topic note\n");
+    const tOld = new Date("2026-12-24T09:00:00.000Z");
+    const tNew = new Date("2026-12-24T12:00:00.000Z");
+    const tTopic = new Date("2026-12-24T15:00:00.000Z");
+    fs.utimesSync(plain, tOld, tOld);
+    fs.utimesSync(suffixed, tNew, tNew);
+    fs.utimesSync(ignored, tTopic, tTopic);
+
+    git(dir, ["add", "obsidian-memory/logs"]);
+    git(dir, ["commit", "-m", "docs: obsidian notes"]);
+    // Re-apply mtimes after git operations
+    fs.utimesSync(plain, tOld, tOld);
+    fs.utimesSync(suffixed, tNew, tNew);
+    fs.utimesSync(ignored, tTopic, tTopic);
+
+    const cleanOut = runHook(dir, { event: "SessionStart" });
+    assert.equal(
+      cleanOut.systemMessage,
+      "Handoff found: obsidian-memory/logs/handoff-2026-12-24b.md — run head -25 on it to read the Current block."
+    );
+
+    fs.writeFileSync(path.join(dir, "app.js"), "console.log('updated');\n");
+    git(dir, ["add", "app.js"]);
+    git(dir, ["commit", "-m", "feat: update app"]);
+
+    const staleOut = runHook(dir, { event: "SessionStart" });
+    assert.equal(
+      staleOut.systemMessage,
+      "Handoff found: obsidian-memory/logs/handoff-2026-12-24b.md — run head -25 on it to read the Current block. Stale: 1 commit since. Verify before relying on it."
+    );
+    assert.doesNotMatch(staleOut.systemMessage, /SECRET_BODY_LINE/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
