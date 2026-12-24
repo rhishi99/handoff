@@ -21,6 +21,7 @@ None of these hooks make model calls or network requests; nothing is sent over t
 - **Block (`150000` interactive / `200000` headless `sdk*` default):** `PreToolUse` denies normal tool calls while still allowing handoff work:
   - the handoff skill,
   - writes inside the configured handoff directory or Claude project memory,
+  - the installed `check-note.js` (on handoff files) and `loose-ends.js` (with no arguments),
   - safe git and inspection commands,
   - stopping background tasks.
 - **Extending or softening:** type `override length` in your prompt to extend the limit by `stepTokens` (`30000` default) for this session, or set `HANDOFF_MODE=warn` for soft warnings.
@@ -31,6 +32,8 @@ None of these hooks make model calls or network requests; nothing is sent over t
 Running `/handoff` (or `/handoff:handoff` in plugin installs) writes `.handoff/CURRENT.md` (at most 25 lines) and appends a detailed entry to `.handoff/logs/YYYY-MM-DD.md` with a required `Failed attempts` heading. When `obsidian-memory/` is detected, it uses that layout instead.
 
 Both layouts record the git position as ``branch `<name>` at `<short-sha>` ``.
+
+In Step 1, the skill runs `skills/handoff/scripts/loose-ends.js` with no arguments. It checks local git read-only (with `--no-optional-locks` and `-c core.fsmonitor=false`, 2 s per call, 8 s total, no network, no writes, always exit `0`) and prints up to 10 lines labeled as data when anything is left open: uncommitted files (count and up to 5 names), unpushed commits on the current branch (or `no upstream`), other local branches with commits not on their upstream or on no remote (count and up to 5 names), stash count, and other dirty worktrees (count). If git fails or hits the time limit, it says the check is incomplete. Names have control characters stripped and are cut to 100 characters. When everything is clean, or outside a git repo, or if `git` is missing, it prints nothing.
 
 ## Resume pointer and stale check
 
@@ -67,7 +70,7 @@ If you forget to run `/handoff` before a session ends or compacts, `hooks/auto-s
 
 ### How to turn auto-save off
 
-- Pass `--no-auto-save` at install time (`npx @rhishi99/handoff@0.3.0 install --no-auto-save` or `node scripts/install.js --no-auto-save`).
+- Pass `--no-auto-save` at install time (`npx @rhishi99/handoff@0.4.0 install --no-auto-save` or `node scripts/install.js --no-auto-save`).
 - Set `"autoSave": false` in `~/.claude/handoff/config.json` or `.handoff/config.json` (or `auto_save` in plugin `userConfig`).
 - Set `HANDOFF_AUTO_SAVE=false` (`CLAUDE_PLUGIN_OPTION_AUTO_SAVE=false`).
 - Setting `enabled` to `false` disables all hooks, including auto-save.
@@ -78,7 +81,7 @@ If you forget to run `/handoff` before a session ends or compacts, `hooks/auto-s
 
 ```bash
 node scripts/stats.js
-# or: npx @rhishi99/handoff@0.3.0 stats
+# or: npx @rhishi99/handoff@0.4.0 stats
 ```
 
 Add `--split YYYY-MM-DD` to compare sessions started before and from a date, or `--json` for JSON output. It runs locally, reads your transcripts read-only, and sends nothing over the network.
@@ -92,7 +95,7 @@ Add `--split YYYY-MM-DD` to compare sessions started before and from a date, or 
 
 ```bash
 node scripts/doctor.js
-# or: npx @rhishi99/handoff@0.3.0 doctor
+# or: npx @rhishi99/handoff@0.4.0 doctor
 ```
 
 Read-only check of Node version, effective config (each key's value and source), hook wiring, skills, and directory permissions. Add `--json` for JSON or `--project <dir>` for a specific project directory.

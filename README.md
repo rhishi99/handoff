@@ -60,8 +60,8 @@ claude plugin install handoff@handoff-marketplace
 <summary><strong>Install via npm or a repo clone instead</strong></summary>
 
 ```bash
-npx @rhishi99/handoff@0.3.0 install
-# or global: npm install -g @rhishi99/handoff@0.3.0 && handoff install
+npx @rhishi99/handoff@0.4.0 install
+# or global: npm install -g @rhishi99/handoff@0.4.0 && handoff install
 # or clone:  node scripts/install.js
 ```
 
@@ -104,6 +104,7 @@ Full hook lifecycle, gate rules, stale check, and stats details live in [docs/HO
 | --- | --- | --- |
 | **Token guard** | Warns at 100k, wraps at 130k, blocks tools at 150k. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#token-thresholds-and-gate) |
 | **Handoff skill** | Writes `CURRENT.md` and a dated log with `Failed attempts`. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#handoff-skill) |
+| **Loose-ends check** | Reports uncommitted files, unpushed commits, stashes, and dirty worktrees locally. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#handoff-skill) |
 | **Auto-save net** | Saves a redacted fallback summary on exit or compact. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#auto-save) |
 | **Stale-note warning** | Flags pointers when the branch or commit changed. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#resume-pointer-and-stale-check) |
 | **Learnings review** | Finds repeated command failures; every fix needs approval. | [LEARNINGS.md](docs/LEARNINGS.md) |

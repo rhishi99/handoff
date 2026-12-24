@@ -1,6 +1,6 @@
 {
   "name": "@rhishi99/handoff",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Claude Code plugin for session handoff: warns at 100k context tokens, blocks tool calls at 150k, auto-saves a note, and resumes the next session from it.",
   "keywords": [
     "claude-code",
