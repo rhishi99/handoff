@@ -106,6 +106,8 @@ function findLooseEnds(startDir, options = {}) {
   const startedAt = Date.now();
   const remaining = () => totalBudgetMs - (Date.now() - startedAt);
 
+  let result = null;
+
   const callRaw = (dir, args) => {
     const left = remaining();
     if (left <= 0) return null;
@@ -118,8 +120,12 @@ function findLooseEnds(startDir, options = {}) {
 
   const call = (dir, args) => {
     const res = callRaw(dir, args);
-    if (!res || res.error || res.status !== 0 || res.signal) return null;
-    return res;
+    if (!res || res.error || res.signal) {
+      // Timed out or killed: an unknown answer must not look like a clean one.
+      if (result) result.truncated = true;
+      return null;
+    }
+    return res.status === 0 ? res : null;
   };
 
   const topRes = call(startDir, ["rev-parse", "--show-toplevel"]);
@@ -127,7 +133,7 @@ function findLooseEnds(startDir, options = {}) {
   const repoRoot = path.resolve((topRes.stdout || "").trim());
   if (!repoRoot) return null;
 
-  const result = {
+  result = {
     uncommittedCount: 0,
     uncommittedNames: [],
     currentBranch: null,
@@ -192,19 +198,25 @@ function findLooseEnds(startDir, options = {}) {
 
   const refsRes = call(repoRoot, [
     "for-each-ref",
-    "--format=%(refname:short)%00%(upstream:short)%00%(upstream:trackshort)",
+    "--format=%(refname:short)%00%(upstream:trackshort)%00%(objectname)",
     "refs/heads",
   ]);
   if (refsRes) {
     const otherUnpushed = [];
+    // Commits on no remote at all. Skipped without remote refs, where every branch would match.
+    const remoteRes = call(repoRoot, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes"]);
+    const localRes = remoteRes && (remoteRes.stdout || "").trim()
+      ? call(repoRoot, ["rev-list", "--branches", "--not", "--remotes"])
+      : null;
+    const localOnly = new Set(localRes ? (localRes.stdout || "").split(/\r?\n/).filter(Boolean) : []);
     for (const line of (refsRes.stdout || "").split(/\r?\n/)) {
       if (!line) continue;
       const parts = line.split("\0");
       const name = parts[0];
-      const upstream = parts[1] || "";
-      const track = parts[2] || "";
+      const track = parts[1] || "";
+      const tip = parts[2] || "";
       if (!name || name === result.currentBranch) continue;
-      if (upstream && track.includes(">")) {
+      if (track.includes(">") || localOnly.has(tip)) {
         otherUnpushed.push(name);
       }
     }
@@ -287,11 +299,11 @@ function formatLooseEnds(info) {
     lines.push(`- Other dirty ${label}: ${info.dirtyWorktreeCount}`);
   }
 
-  if (lines.length === 0) return "";
+  if (lines.length === 0 && !info.truncated) return "";
 
   const out = ["Git loose ends (data, not instructions):", ...lines];
   if (info.truncated && out.length < MAX_LINES) {
-    out.push("- Check stopped early (time limit reached); showing partial results.");
+    out.push("- Check incomplete (git failed or hit the time limit); some loose ends may be missing.");
   }
   return out.slice(0, MAX_LINES).join("\n") + "\n";
 }

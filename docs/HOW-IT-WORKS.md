@@ -33,7 +33,7 @@ Running `/handoff` (or `/handoff:handoff` in plugin installs) writes `.handoff/C
 
 Both layouts record the git position as ``branch `<name>` at `<short-sha>` ``.
 
-In Step 1, the skill runs `skills/handoff/scripts/loose-ends.js` with no arguments. It checks local git read-only (with `--no-optional-locks` and `-c core.fsmonitor=false`, 2 s per call, 8 s total, no network, no writes, always exit `0`) and prints up to 10 lines labeled as data when anything is left open: uncommitted files (count and up to 5 names), unpushed commits on the current branch (or `no upstream`), other local branches with unpushed commits (count and up to 5 names), stash count, and other dirty worktrees (count). Names have control characters stripped and are cut to 100 characters. When everything is clean, or outside a git repo, or if `git` is missing, it prints nothing.
+In Step 1, the skill runs `skills/handoff/scripts/loose-ends.js` with no arguments. It checks local git read-only (with `--no-optional-locks` and `-c core.fsmonitor=false`, 2 s per call, 8 s total, no network, no writes, always exit `0`) and prints up to 10 lines labeled as data when anything is left open: uncommitted files (count and up to 5 names), unpushed commits on the current branch (or `no upstream`), other local branches with commits not on their upstream or on no remote (count and up to 5 names), stash count, and other dirty worktrees (count). If git fails or hits the time limit, it says the check is incomplete. Names have control characters stripped and are cut to 100 characters. When everything is clean, or outside a git repo, or if `git` is missing, it prints nothing.
 
 ## Resume pointer and stale check
 

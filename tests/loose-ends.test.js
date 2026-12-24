@@ -282,3 +282,34 @@ test("prints partial results when total time budget is exhausted", () => {
   assert.match(out, /partial\.txt/);
   assert.doesNotMatch(out, /no upstream/i);
 });
+
+test("a git timeout is reported and never looks like a clean repository", () => {
+  const { findLooseEnds, formatLooseEnds } = require(SCRIPT);
+  const timeout = { status: null, signal: "SIGTERM", error: new Error("ETIMEDOUT"), stdout: "", stderr: "" };
+
+  const statusTimesOut = (_dir, args) => {
+    if (args[0] === "rev-parse" && args[1] === "--show-toplevel") return { status: 0, stdout: `${tmpRoot}\n`, stderr: "" };
+    if (args[0] === "status") return timeout;
+    if (args.includes("--abbrev-ref")) return { status: 0, stdout: "main\n", stderr: "" };
+    if (args[0] === "rev-list") return { status: 0, stdout: "0\n", stderr: "" };
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  const info = findLooseEnds(tmpRoot, { runGit: statusTimesOut });
+  assert.equal(info.truncated, true);
+  assert.match(formatLooseEnds(info), /incomplete/i);
+});
+
+test("reports other branches whose commits are on no remote, even without an upstream", () => {
+  const { repo } = makeRepoWithRemote("never-pushed");
+  git(repo, ["branch", "same-as-main"]);
+  git(repo, ["checkout", "-b", "laptop-only"]);
+  fs.writeFileSync(path.join(repo, "l.txt"), "x\n", "utf8");
+  git(repo, ["add", "l.txt"]);
+  git(repo, ["commit", "-m", "local"]);
+  git(repo, ["checkout", "main"]);
+
+  const res = runLooseEnds(repo);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /Other unpushed branch: 1: laptop-only/);
+  assert.doesNotMatch(res.stdout, /same-as-main/);
+});
