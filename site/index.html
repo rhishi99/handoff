@@ -273,6 +273,10 @@ footer svg{display:block;width:min(100%,560px);height:auto}
   .num-table td::before{content:attr(data-label);text-align:left;color:var(--muted);font-family:Archivo,Arial,sans-serif;font-weight:400}
 }
 
+.intro-figure{display:grid;gap:16px;max-width:1040px}
+.intro-figure video{display:block;width:100%;max-width:100%;height:auto;background:var(--ink);border:1px solid var(--term-line)}
+.intro-figure figcaption{max-width:68ch;color:var(--muted);font-size:1rem;line-height:1.55}
+
 </style>
 </head>
 <body>
@@ -305,6 +309,22 @@ footer svg{display:block;width:min(100%,560px);height:auto}
 </header>
 
 <main id="main" tabindex="-1">
+<section id="intro" aria-labelledby="intro-title">
+<div class="wrap">
+  <div class="head split">
+    <h2 id="intro-title">Watch the 35&#8209;second intro</h2>
+    <p class="lead">Silent walkthrough with on-screen captions: context growth, the 100k warning, the 150k block, <code>/handoff</code> writing <code>CURRENT.md</code>, the next-session pointer, and auto-save.</p>
+  </div>
+  <figure class="intro-figure">
+    <video controls muted playsinline preload="none" width="1280" height="720" poster="intro-poster.png">
+      <source src="intro.mp4" type="video/mp4">
+      Your browser does not support embedded video. <a href="intro.mp4">Download the 35-second intro (MP4)</a>.
+    </video>
+    <figcaption>Summary: Every step re-reads the whole session (75k to 168k tokens, 2.25x input per step). handoff warns at 100k, wraps at 130k, blocks non-handoff tools at 150k, writes <code>.handoff/CURRENT.md</code> and a dated log, prints a one-line pointer in the next session, and auto-saves a redacted fallback summary if you forget. Install with the two plugin commands above.</figcaption>
+  </figure>
+</div>
+</section>
+
 <section class="numbers" id="numbers">
 <div class="wrap">
   <div class="head split"><h2>Numbers</h2><p class="lead">Measured across real sessions so you can see what each turn reads and when a restart pays off.</p></div>

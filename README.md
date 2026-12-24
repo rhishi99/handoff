@@ -26,7 +26,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/terminal-demo.svg" alt="Terminal demo showing 100k warning, 150k block, /handoff writing .handoff/CURRENT.md, and next-session resume pointer" width="860">
+  <a href="https://rhishi99.github.io/handoff/intro.mp4">
+    <img src="assets/intro.gif" alt="35-second silent intro to handoff: shows context growing from 75k to 168k tokens (2.25x per step), losing decisions across restarts, stopping at 150k with a note, real terminal output for the 100k warning and 150k block in ~/shop-api, running /handoff to write .handoff/CURRENT.md, the next session printing Handoff found, auto-save fallback for forgotten handoffs, and the two plugin install commands." width="800">
+  </a><br>
+  <sub>35-second silent intro — click to watch the full MP4.</sub>
 </p>
 
 ## The problem
