@@ -82,4 +82,9 @@ Copilot and the rest, using `docs/DISTRIBUTION.md`.
 
 ## v0.2.0 - auto-save, stale notes, cost stats
 
-Current work. Tasks and design: `docs/plans/v0.2.0.md`.
+Built and reviewed on 2026-12-24. Tasks and design: `docs/plans/v0.2.0.md`.
+
+## v0.3.0 - learnings
+
+Next, not started. Tasks and design: `docs/plans/v0.3.0.md`. Owner decision on 2026-12-24: every learned fix needs the
+user's approval, through the slash command `/handoff:learnings`.
