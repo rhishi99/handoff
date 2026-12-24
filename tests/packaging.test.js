@@ -307,11 +307,11 @@ test("README.md links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md and every 
   assert.ok(scriptCount >= 3, "expected README.md to reference at least 3 scripts/ paths");
 });
 
-test("package.json is configured for public npm publishing as @rhishi99/handoff 0.2.0", () => {
+test("package.json is configured for public npm publishing as @rhishi99/handoff 0.3.0", () => {
   const pkg = readJson("package.json");
 
   assert.equal(pkg.name, "@rhishi99/handoff");
-  assert.equal(pkg.version, "0.2.0");
+  assert.equal(pkg.version, "0.3.0");
   assert.equal(Object.prototype.hasOwnProperty.call(pkg, "private"), false, "package.json must not have private");
   assert.deepEqual(pkg.bin, { handoff: "scripts/cli.js" });
   assert.ok(Array.isArray(pkg.files) && pkg.files.length > 0, "package.json must define files allow-list");
@@ -483,9 +483,35 @@ test("skills/learnings/SKILL.md is under 80 lines with verified frontmatter and 
   assert.match(agentSupport, /handoff-learnings/, "docs/AGENT-SUPPORT.md must document copied handoff-learnings path");
 });
 
+test("README.md, docs/CONFIGURATION.md, and docs/INSTALL.md document learnings, storage, privacy, and approval", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.match(readme, /\/handoff:learnings/, "README.md must mention /handoff:learnings");
+  assert.match(readme, /\/handoff-learnings/, "README.md must mention /handoff-learnings");
+  assert.match(readme, /handoff learnings scan/, "README.md must document handoff learnings scan");
+  assert.match(readme, /handoff\/lessons\/state\.json/, "README.md must document handoff/lessons/state.json");
+  assert.match(readme, /0700/, "README.md must document directory mode 0700");
+  assert.match(readme, /0600/, "README.md must document file mode 0600");
+  assert.match(readme, /approval/i, "README.md must state every fix needs approval");
+  assert.match(readme, /nothing leaves|nothing is sent/i, "README.md must state nothing leaves the machine");
+  assert.match(readme, /20 keys/, "README.md must say 20 keys");
+  assert.doesNotMatch(readme, /\b18 keys\b/, "README.md must not say 18 keys");
+  assert.doesNotMatch(readme, /\bsave[sd]?\s+\d+%|\bcut[s]?\s+cost\s+by\s+\d+%|\d+%\s+cheaper/i, "README.md must make no savings claim");
+
+  const configDoc = fs.readFileSync(path.join(ROOT, "docs", "CONFIGURATION.md"), "utf8");
+  assert.match(configDoc, /handoff\/lessons\/state\.json/, "docs/CONFIGURATION.md must document state.json location");
+  assert.match(configDoc, /nothing leaves|nothing is sent/i, "docs/CONFIGURATION.md must state nothing leaves the machine");
+  assert.match(configDoc, /approval/i, "docs/CONFIGURATION.md must state every fix needs approval");
+  assert.match(configDoc, /learnings.*learningsEveryDays/s, "docs/CONFIGURATION.md must explain learnings userConfig omission or keys");
+
+  const installDoc = fs.readFileSync(path.join(ROOT, "docs", "INSTALL.md"), "utf8");
+  assert.match(installDoc, /skills\/handoff-learnings\//, "docs/INSTALL.md must mention skills/handoff-learnings/");
+  assert.match(installDoc, /handoff\/lessons\//, "docs/INSTALL.md must note saved lessons are kept on uninstall");
+});
+
 test("CHANGELOG.md has release entries and Unreleased entry", () => {
   const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
   assert.match(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must have an Unreleased entry");
+  assert.match(content, /^##\s+\[0\.3\.0\]\s*$/m, "CHANGELOG.md must have an undated ## [0.3.0] entry");
   assert.match(content, /^##\s+\[?0\.2\.0\]?/m, "CHANGELOG.md must have a 0.2.0 entry");
   assert.match(content, /^##\s+\[?0\.1\.2\]?/m, "CHANGELOG.md must have a 0.1.2 entry");
   assert.match(content, /^##\s+\[?0\.1\.1\]?/m, "CHANGELOG.md must have a 0.1.1 entry");

@@ -75,7 +75,16 @@ Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty te
 
 - `layout`, `handoff_dir`, and `block_tokens` intentionally omit a static `default` so auto-detection (`obsidian-memory/`), layout-derived directory names, and `sdk*` headless defaults (`200000`) continue to work when left unset.
 - Array keys (`extraShell`, `gate.allowTools`) are omitted because `userConfig` only supports `string`, `number`, `boolean`, `directory`, and `file` input types.
-- `gate.exemptSubagents` and message-template keys (`messages.*`) are configured via JSON files or environment variables to keep the interactive plugin prompt focused on the primary options.
+- `gate.exemptSubagents`, `learnings`, `learningsEveryDays`, and message-template keys (`messages.*`) are configured via JSON files or environment variables to keep the interactive plugin prompt focused on the primary options.
+
+## Local data and privacy
+
+- **Transcripts read (read-only):** `handoff stats` and `handoff learnings scan` read `.jsonl` files under `<CLAUDE_CONFIG_DIR || ~/.claude>/projects/`. `auto-save.js` and `session-length-guard.js` read the active session transcript. `resume-pointer.js` never scans transcripts.
+- **State saved locally:**
+  - Auto-saved fallback summaries: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/auto/<hash>.md` (mode `0600`, 14-day retention, kept on uninstall).
+  - Learnings decisions and last scan time: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/lessons/state.json` (directory mode `0700`, file mode `0600`, atomic writes, kept on uninstall). Scan examples and session ids are not saved; unreadable or invalid files are reported and never overwritten.
+- **Nothing leaves the machine:** hooks and CLI commands make no network requests; `scan`, `list`, `accept`, `reject`, and `remove` make no model calls.
+- **Approval required:** every learned rule, script, or hook needs your approval before anything is saved or changed. `accept` never creates or runs script/hook files.
 
 Official references:
 - Plugins reference (`userConfig` and `CLAUDE_PLUGIN_OPTION_*`): https://code.claude.com/docs/en/plugins-reference

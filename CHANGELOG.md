@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0]
+
 ### Added
 
 - Local `handoff learnings scan` command (`skills/learnings/scripts/learnings.js`, forwarded from `scripts/cli.js`) that scans Claude Code transcripts read-only for repeated `Bash` and `PowerShell` failures (3+ failures across 2+ sessions, grouped by program, error kind, and normalized command shape) and repeated command sequences (3+ shapes across 3+ sessions), leaving out expected failures (`grep`/`rg`/`diff`/`test` exit code 1 without error text, test runners reporting failing tests, user-declined/interrupted calls) while still reporting hook-blocked commands.
