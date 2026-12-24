@@ -19,7 +19,7 @@
     "dir": "C:/worktrees",
     "integration": {
       "path": "C:/worktrees/handoff-integration",
-      "branch": "harness/v0.1.1"
+      "branch": "harness/v0.1.2"
     },
     "setup": []
   },
@@ -48,7 +48,8 @@
       "schema/**",
       "CONTRIBUTING.md",
       "SECURITY.md",
-      "CHANGELOG.md"
+      "CHANGELOG.md",
+      "site/**"
     ],
     "denyExceptions": [
       ".github/workflows/test.yml"

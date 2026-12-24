@@ -8,8 +8,10 @@ const path = require("node:path");
 const REPO_ROOT = path.resolve(__dirname, "..");
 const GUARD_NAME = "session-length-guard.js";
 const RESUME_NAME = "resume-pointer.js";
+const AUTO_SAVE_NAME = "auto-save.js";
 const GUARD_EVENTS = ["UserPromptSubmit", "PostToolUse", "PreToolUse"];
 const RESUME_EVENTS = ["SessionStart"];
+const AUTO_SAVE_EVENTS = ["SessionEnd", "PreCompact"];
 const AGENTS = Object.freeze({
   codex: Object.freeze({
     label: "Codex CLI",
@@ -69,6 +71,7 @@ function parseArgs(argv) {
     dryRun: false,
     uninstall: false,
     noResume: false,
+    noAutoSave: false,
     target: null,
     agent: null,
   };
@@ -78,12 +81,13 @@ function parseArgs(argv) {
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--uninstall") opts.uninstall = true;
     else if (a === "--no-resume") opts.noResume = true;
+    else if (a === "--no-auto-save") opts.noAutoSave = true;
     else if (a === "--target" && argv[i + 1]) opts.target = path.resolve(argv[++i]);
     else if (a === "--agent") opts.agent = parseAgentValue(argv[++i]);
     else if (a.startsWith("--agent=")) opts.agent = parseAgentValue(a.slice("--agent=".length));
     else if (a === "--help" || a === "-h") {
       console.log(
-        `Usage: node scripts/install.js [--project | --target <dir>] [--agent <name>] [--no-resume] [--dry-run] [--uninstall]\nValid --agent values: ${formatValidAgents()} (omit --agent for Claude Code)`
+        `Usage: node scripts/install.js [--project | --target <dir>] [--agent <name>] [--no-resume] [--no-auto-save] [--dry-run] [--uninstall]\nValid --agent values: ${formatValidAgents()} (omit --agent for Claude Code)`
       );
       process.exit(0);
     } else {
@@ -265,9 +269,10 @@ function main() {
     removePath(path.join(target, "skills", "handoff"), opts.dryRun);
     removePath(path.join(target, "hooks", GUARD_NAME), opts.dryRun);
     removePath(path.join(target, "hooks", RESUME_NAME), opts.dryRun);
+    removePath(path.join(target, "hooks", AUTO_SAVE_NAME), opts.dryRun);
     removePath(path.join(target, "hooks", "handoff-config.js"), opts.dryRun);
 
-    if (exists && removeHookHandlers(settings, [GUARD_NAME, RESUME_NAME])) {
+    if (exists && removeHookHandlers(settings, [GUARD_NAME, RESUME_NAME, AUTO_SAVE_NAME])) {
       backupFile(settingsPath, opts.dryRun);
       if (opts.dryRun) {
         console.log(`[dry-run] update ${settingsPath}`);
@@ -288,6 +293,9 @@ function main() {
   if (!opts.noResume) {
     copies.push([path.join(REPO_ROOT, "hooks", RESUME_NAME), path.join(target, "hooks", RESUME_NAME)]);
   }
+  if (!opts.noAutoSave) {
+    copies.push([path.join(REPO_ROOT, "hooks", AUTO_SAVE_NAME), path.join(target, "hooks", AUTO_SAVE_NAME)]);
+  }
   for (const [src, dest] of copies) copyFile(src, dest, opts.dryRun);
 
   upsertHookHandler(settings, GUARD_EVENTS, GUARD_NAME, makeHookCommand(target, GUARD_NAME, opts));
@@ -297,6 +305,13 @@ function main() {
     removePath(path.join(target, "hooks", RESUME_NAME), opts.dryRun);
   } else {
     upsertHookHandler(settings, RESUME_EVENTS, RESUME_NAME, makeHookCommand(target, RESUME_NAME, opts));
+  }
+
+  if (opts.noAutoSave) {
+    removeHookHandlers(settings, [AUTO_SAVE_NAME]);
+    removePath(path.join(target, "hooks", AUTO_SAVE_NAME), opts.dryRun);
+  } else {
+    upsertHookHandler(settings, AUTO_SAVE_EVENTS, AUTO_SAVE_NAME, makeHookCommand(target, AUTO_SAVE_NAME, opts));
   }
 
   if (exists) backupFile(settingsPath, opts.dryRun);
@@ -316,8 +331,10 @@ if (require.main === module) {
 module.exports = {
   GUARD_NAME,
   RESUME_NAME,
+  AUTO_SAVE_NAME,
   GUARD_EVENTS,
   RESUME_EVENTS,
+  AUTO_SAVE_EVENTS,
   AGENTS,
   VALID_AGENT_NAMES,
   handlerMatchesScript,

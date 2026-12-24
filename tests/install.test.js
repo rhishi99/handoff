@@ -46,9 +46,12 @@ test("fresh install copies files and writes valid settings.json", () => {
     assert.equal(fs.existsSync(path.join(target, "hooks", "lib", "config.js")), false);
     assert.ok(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")));
     assert.ok(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")));
+    assert.ok(fs.existsSync(path.join(target, "hooks", "auto-save.js")));
     const settings = JSON.parse(fs.readFileSync(path.join(target, "settings.json"), "utf8"));
     assert.equal(settings.hooks.PreToolUse.length, 1);
     assert.equal(settings.hooks.SessionStart.length, 1);
+    assert.equal(settings.hooks.SessionEnd.length, 1);
+    assert.equal(settings.hooks.PreCompact.length, 1);
     assert.equal(settings.hooks.PostCompact, undefined);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
@@ -118,16 +121,24 @@ test("--uninstall removes only handoff files and hook entries", () => {
     }, null, 2));
 
     assert.equal(runInstall(["--target", target]).status, 0);
+    const autoNoteDir = path.join(target, "handoff", "auto");
+    const autoNoteFile = path.join(autoNoteDir, "0123456789abcdef.md");
+    fs.mkdirSync(autoNoteDir, { recursive: true });
+    fs.writeFileSync(autoNoteFile, "keep auto note\n", "utf8");
     assert.equal(runInstall(["--target", target, "--uninstall"]).status, 0);
 
     assert.equal(fs.existsSync(path.join(target, "skills", "handoff")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "handoff-config.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")), false);
+    assert.equal(fs.existsSync(path.join(target, "hooks", "auto-save.js")), false);
+    assert.equal(fs.existsSync(autoNoteFile), true, "uninstall must keep auto-saved notes");
     const settings = JSON.parse(fs.readFileSync(sp, "utf8"));
     assert.equal(settings.hooks.PreToolUse.length, 1);
     assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, "echo keep-me");
     assert.equal(settings.hooks.SessionStart, undefined);
+    assert.equal(settings.hooks.SessionEnd, undefined);
+    assert.equal(settings.hooks.PreCompact, undefined);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
@@ -353,5 +364,37 @@ test("--uninstall is a no-op when nothing is installed", () => {
   } finally {
     fs.rmSync(emptyTarget, { recursive: true, force: true });
     fs.rmSync(foreignTarget, { recursive: true, force: true });
+  }
+});
+
+test("--no-auto-save omits auto-save hook and removes prior install while preserving foreign SessionEnd", () => {
+  const target = makeTarget();
+  try {
+    const sp = path.join(target, "settings.json");
+    const r = runInstall(["--target", target, "--no-auto-save"]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.existsSync(path.join(target, "hooks", "auto-save.js")), false);
+    let settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.SessionEnd, undefined);
+    assert.equal(settings.hooks.PreCompact, undefined);
+    assert.equal(settings.hooks.SessionStart.length, 1);
+    assert.equal(settings.hooks.PreToolUse.length, 1);
+
+    // Re-install with auto-save, add foreign SessionEnd, then remove via --no-auto-save
+    fs.writeFileSync(sp, JSON.stringify({
+      hooks: {
+        SessionEnd: [{ hooks: [{ type: "command", command: "echo foreign-end" }] }],
+      },
+    }, null, 2));
+    assert.equal(runInstall(["--target", target]).status, 0);
+    assert.ok(fs.existsSync(path.join(target, "hooks", "auto-save.js")));
+    assert.equal(runInstall(["--target", target, "--no-auto-save"]).status, 0);
+    assert.equal(fs.existsSync(path.join(target, "hooks", "auto-save.js")), false);
+    settings = JSON.parse(fs.readFileSync(sp, "utf8"));
+    assert.equal(settings.hooks.SessionEnd.length, 1);
+    assert.deepEqual(settings.hooks.SessionEnd[0].hooks, [{ type: "command", command: "echo foreign-end" }]);
+    assert.equal(settings.hooks.PreCompact, undefined);
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
   }
 });

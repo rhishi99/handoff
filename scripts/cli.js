@@ -15,6 +15,7 @@ function printHelp() {
       "  install [options]     Install handoff skill and hooks",
       "  uninstall [options]   Remove handoff skill and hooks",
       "  doctor [options]      Run read-only diagnostics",
+      "  stats [options]       Measure local Claude Code sessions",
       "",
       "Options:",
       "  -h, --help            Show this help message",
@@ -56,6 +57,8 @@ function main() {
     runScript("install.js", forwardArgs);
   } else if (command === "doctor") {
     runScript("doctor.js", rest);
+  } else if (command === "stats") {
+    runScript("stats.js", rest);
   } else {
     console.error(`Unknown command: ${command}`);
     printHelp();

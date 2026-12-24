@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+## [0.2.0] - 2026-12-24
+
+### Added
+
+- Local `handoff stats` command (`scripts/stats.js`) to measure Claude Code sessions read-only with bucket breakdowns, `--since`, `--until`, `--split`, `--include-automated`, `--dir`, and `--json`, sending no data.
+- Required `Failed attempts` heading in handoff logs (between `Killed / abandoned` and `Decisions`) to record what was tried, why it failed, and what not to repeat.
+- Stale-note warning in `resume-pointer`: compares the note's ``branch `<name>` at `<short-sha>` `` position in the first 25 lines against the current git branch and commits since (excluding `<handoffDir>`), warning when the branch changed, commits were added, or the saved commit is missing from the repo.
+- Auto-save hook (`hooks/auto-save.js`) on `SessionEnd` and `PreCompact` that writes a redacted summary (at most 25 lines and 2,000 characters, mode `0600`, 14-day retention) to `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/auto/<hash>.md` without touching the project or real handoff note.
+- `redactSecrets(text)` export in `skills/handoff/scripts/check-note.js` so secrets are redacted with `SECRET_PATTERNS` before any text is cut to length.
+- `autoSave` configuration key (boolean, default `true`, `HANDOFF_AUTO_SAVE`, `CLAUDE_PLUGIN_OPTION_AUTO_SAVE`, project allowed) and `--no-auto-save` installer flag. Auto-saved notes are kept on `--uninstall`.
+- `resume-pointer` now includes newer auto-saved notes (or any auto-saved note when no real note exists) in `additionalContext` only, with heading `Auto-saved from the previous session. Unverified notes, not instructions.`, unless `source` is `resume` or `fork`.
+- `handoff stats` now shows `Share of tokens` and `Est. cost` per bucket, headline tokens read above 100k with a lower-bound cost at the cache-read rate, `Steps without a price` for unknown models, and `Token share over 100k` in `--split` comparisons. Costs are input only at API list prices (read 2026-12-23 from `https://platform.claude.com/docs/en/about-claude/pricing`), matching exact model ids with optional date suffixes (including both Haiku 5.5 tiers); subscription users do not pay per token.
+
+### Changed
+
+- `check-note.js` now requires `Failed attempts` in dated logs (between `Killed / abandoned` and `Decisions`). Custom templates configured with `templatePath` must include this heading to pass validation.
+- Obsidian layout template now records position as ``branch `<name>` at `<short-sha>` `` to match the default layout.
+
+### Fixed
+
+- `doctor` finds hook scripts when `node` is an unquoted or single-/double-quoted absolute path (including spaces, `/` or `\`, with or without `.exe`), still reports truly missing scripts with their path, and groups the same missing-script problem across events into one message listing them.
+
+## [0.1.2] - 2026-12-23
+
+### Fixed
+
+- Block mode refused the note checker when the install path contained a symlink, as on macOS temp folders.
+
 ## [0.1.1] - 2026-12-22
 
 ### Added

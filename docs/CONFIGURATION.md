@@ -1,6 +1,6 @@
 # Configuration
 
-Zero configuration works out of the box. Every behaviour is controlled by the 17 keys below, validated strictly per key with schema definition in `schema/config.schema.json`.
+Zero configuration works out of the box. Every behaviour is controlled by the 18 keys below, validated strictly per key with schema definition in `schema/config.schema.json`.
 
 ## Precedence
 
@@ -33,6 +33,7 @@ Relative paths that remain inside `projectRoot` (for example `notes/handoff`) ar
 | --- | --- | --- | --- | --- | --- | --- |
 | `enabled` | `HANDOFF_ENABLED` | `CLAUDE_PLUGIN_OPTION_ENABLED` | `boolean` | `true` | yes | Enable or disable both guard and resume hooks. |
 | `resume` | `HANDOFF_RESUME` | `CLAUDE_PLUGIN_OPTION_RESUME` | `boolean` | `true` | yes | Emit a one-line resume pointer on `SessionStart` when a handoff file exists. |
+| `autoSave` | `HANDOFF_AUTO_SAVE` | `CLAUDE_PLUGIN_OPTION_AUTO_SAVE` | `boolean` | `true` | yes | Auto-save a redacted session summary on `SessionEnd` and `PreCompact` when `/handoff` was not run. |
 | `layout` | `HANDOFF_LAYOUT` | `CLAUDE_PLUGIN_OPTION_LAYOUT` | `"default" \| "obsidian"` | `"default"` (auto-detects `"obsidian"` if `obsidian-memory/` exists) | yes | Handoff directory layout. |
 | `handoffDir` | `HANDOFF_DIR` | `CLAUDE_PLUGIN_OPTION_HANDOFF_DIR` | `string` (non-empty) | `".handoff"` (`"obsidian-memory"` for obsidian layout) | inside `projectRoot` only | Handoff directory path. |
 | `mode` | `HANDOFF_MODE` | `CLAUDE_PLUGIN_OPTION_MODE` | `"block" \| "warn"` | `"block"` | yes | Block non-handoff tools at `blockTokens`, or warn only. |
@@ -66,7 +67,7 @@ Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty te
 
 ## Plugin `userConfig` options
 
-`.claude-plugin/plugin.json` exposes the core scalar options through `userConfig` (all `required: false`): `enabled`, `resume`, `mode`, `layout`, `handoff_dir`, `warn_tokens`, `wrap_tokens`, `block_tokens`, and `step_tokens`. Claude Code exports these to hooks as `CLAUDE_PLUGIN_OPTION_<UPPER_KEY>`.
+`.claude-plugin/plugin.json` exposes the core scalar options through `userConfig` (all `required: false`): `enabled`, `resume`, `auto_save`, `mode`, `layout`, `handoff_dir`, `warn_tokens`, `wrap_tokens`, `block_tokens`, and `step_tokens`. Claude Code exports these to hooks as `CLAUDE_PLUGIN_OPTION_<UPPER_KEY>`.
 
 - `layout`, `handoff_dir`, and `block_tokens` intentionally omit a static `default` so auto-detection (`obsidian-memory/`), layout-derived directory names, and `sdk*` headless defaults (`200000`) continue to work when left unset.
 - Array keys (`extraShell`, `gate.allowTools`) are omitted because `userConfig` only supports `string`, `number`, `boolean`, `directory`, and `file` input types.

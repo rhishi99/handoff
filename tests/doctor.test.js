@@ -267,6 +267,15 @@ test("reports missing hook script and stays healthy after valid install", () => 
     assert.ok(
       parsed.problems.some((p) => /missing hook script/i.test(p.message) && /session-length-guard\.js/.test(p.message))
     );
+
+    // Also delete auto-save.js and verify doctor reports it
+    fs.unlinkSync(path.join(claudeDir, "hooks", "auto-save.js"));
+    const brokenAutoRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(brokenAutoRes.status, 1);
+    const parsedAuto = JSON.parse(brokenAutoRes.stdout);
+    assert.ok(
+      parsedAuto.problems.some((p) => /missing hook script/i.test(p.message) && /auto-save\.js/.test(p.message))
+    );
   } finally {
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(claudeDir, { recursive: true, force: true });
@@ -437,5 +446,129 @@ test("resolves CLAUDE_CONFIG_DIR when set and falls back to ~/.claude when unset
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(claudeDir, { recursive: true, force: true });
     fs.rmSync(homeDir, { recursive: true, force: true });
+  }
+});
+
+test("accepts bare, unquoted, and quoted absolute node paths with existing script", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const baseDir = makeTmp("handoff-doc-node-");
+  const claudeDir = path.join(baseDir, "claude config");
+  const scriptPath = path.join(claudeDir, "hooks", "session-length-guard.js");
+  const checkNotePath = path.join(claudeDir, "skills", "handoff", "scripts", "check-note.js");
+  const projectHookPath = path.join(projectDir, ".claude", "hooks", "session-length-guard.js");
+  const projectCheckNotePath = path.join(projectDir, ".claude", "skills", "handoff", "scripts", "check-note.js");
+  const noSpaceScript = path.join(baseDir, "hooks", "session-length-guard.js");
+  const noSpaceCheckNote = path.join(baseDir, "skills", "handoff", "scripts", "check-note.js");
+  try {
+    for (const file of [scriptPath, checkNotePath, projectHookPath, projectCheckNotePath, noSpaceScript, noSpaceCheckNote]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "");
+    }
+
+    const cases = [
+      { label: "bare node", command: `node "${scriptPath}"` },
+      { label: "bare node.exe", command: `node.exe "${scriptPath}"` },
+      { label: "unquoted POSIX node", command: `/usr/bin/node "${scriptPath}"` },
+      { label: "unquoted POSIX node.exe", command: `/usr/local/bin/node.exe '${scriptPath}'` },
+      { label: "unquoted Windows backslash node.exe", command: `C:\\nodejs\\node.exe "${scriptPath}"` },
+      { label: "unquoted Windows slash node", command: `C:/nodejs/node "${scriptPath}"` },
+      { label: "unquoted node and unquoted script", command: `/usr/bin/node ${noSpaceScript}` },
+      { label: "double-quoted Windows node.exe with spaces", command: `"C:\\Program Files\\nodejs\\node.exe" "${scriptPath}"` },
+      { label: "single-quoted Windows node.exe with spaces", command: `'C:\\Program Files\\nodejs\\node.exe' '${scriptPath}'` },
+      { label: "double-quoted slash node with spaces", command: `"/opt/node js/bin/node" "${scriptPath}"` },
+      { label: "single-quoted slash node with spaces", command: `'/opt/node js/bin/node' '${scriptPath}'` },
+      { label: "quoted node with CLAUDE_PROJECT_DIR expansion", command: `"C:\\Program Files\\nodejs\\node.exe" "$CLAUDE_PROJECT_DIR/.claude/hooks/session-length-guard.js"` },
+      { label: "single-quoted node with braced CLAUDE_PROJECT_DIR", command: `'/opt/node js/bin/node.exe' '\${CLAUDE_PROJECT_DIR}/.claude/hooks/session-length-guard.js'` },
+    ];
+
+    const settingsPath = path.join(claudeDir, "settings.json");
+    const env = makeEnv(claudeDir);
+    for (const { label, command } of cases) {
+      writeJson(settingsPath, {
+        hooks: {
+          PreToolUse: [{ hooks: [{ type: "command", command }] }],
+        },
+      });
+      const res = runCli(["--json"], { cwd: projectDir, env });
+      assert.equal(res.status, 0, `${label}: ${res.stderr || res.stdout}`);
+      const parsed = JSON.parse(res.stdout);
+      assert.deepEqual(parsed.problems, [], `${label} should report no problems`);
+    }
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+});
+
+test("reports missing hook script with script path when node is a quoted path", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    const missingPath = path.join(claudeDir, "hooks", "session-length-guard.js");
+    writeJson(path.join(claudeDir, "settings.json"), {
+      hooks: {
+        PreToolUse: [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: `"C:\\Program Files\\nodejs\\node.exe" "${missingPath}"`,
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const res = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(res.status, 1);
+    const parsed = JSON.parse(res.stdout);
+    const missing = parsed.problems.filter((p) => p.code === "missing-hook-script");
+    assert.equal(missing.length, 1);
+    assert.ok(missing[0].message.endsWith(`: ${missingPath}.`), `message should name ${missingPath}: ${missing[0].message}`);
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("groups identical missing hook script problems across multiple events", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    const missingPath = path.join(claudeDir, "hooks", "session-length-guard.js");
+    const cmd = `"C:\\Program Files\\nodejs\\node.exe" "${missingPath}"`;
+    writeJson(path.join(claudeDir, "settings.json"), {
+      hooks: {
+        UserPromptSubmit: [{ hooks: [{ type: "command", command: cmd }] }],
+        PostToolUse: [{ hooks: [{ type: "command", command: cmd }] }],
+        PreToolUse: [
+          { hooks: [{ type: "command", command: cmd }] },
+          { hooks: [{ type: "command", command: cmd }] },
+        ],
+      },
+    });
+
+    const env = makeEnv(claudeDir);
+    const jsonRes = runCli(["--json"], { cwd: projectDir, env });
+    assert.equal(jsonRes.status, 1);
+    const parsed = JSON.parse(jsonRes.stdout);
+    const missing = parsed.problems.filter((p) => p.code === "missing-hook-script");
+    assert.equal(missing.length, 1, `expected one grouped problem, got: ${JSON.stringify(missing)}`);
+    assert.ok(missing[0].message.includes("UserPromptSubmit"));
+    assert.ok(missing[0].message.includes("PostToolUse"));
+    assert.ok(missing[0].message.includes("PreToolUse"));
+    assert.equal((missing[0].message.match(/PreToolUse/g) || []).length, 1);
+    assert.ok(missing[0].message.includes(missingPath));
+
+    const textRes = runCli([], { cwd: projectDir, env });
+    assert.equal(textRes.status, 1);
+    assert.match(textRes.stdout, /Problems found \(1\):/);
+    assert.ok(textRes.stdout.includes("UserPromptSubmit"));
+    assert.ok(textRes.stdout.includes("PostToolUse"));
+    assert.ok(textRes.stdout.includes("PreToolUse"));
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
   }
 });

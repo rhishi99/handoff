@@ -201,6 +201,7 @@ test("plugin.json userConfig exposes main optional options mapped to CONFIG_KEYS
   for (const expected of [
     "enabled",
     "resume",
+    "auto_save",
     "mode",
     "layout",
     "handoff_dir",
@@ -306,11 +307,11 @@ test("README.md links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md and every 
   assert.ok(scriptCount >= 3, "expected README.md to reference at least 3 scripts/ paths");
 });
 
-test("package.json is configured for public npm publishing as @rhishi99/handoff 0.1.1", () => {
+test("package.json is configured for public npm publishing as @rhishi99/handoff 0.2.0", () => {
   const pkg = readJson("package.json");
 
   assert.equal(pkg.name, "@rhishi99/handoff");
-  assert.equal(pkg.version, "0.1.1");
+  assert.equal(pkg.version, "0.2.0");
   assert.equal(Object.prototype.hasOwnProperty.call(pkg, "private"), false, "package.json must not have private");
   assert.deepEqual(pkg.bin, { handoff: "scripts/cli.js" });
   assert.ok(Array.isArray(pkg.files) && pkg.files.length > 0, "package.json must define files allow-list");
@@ -349,7 +350,18 @@ test("README.md states what the hooks run and that nothing is sent over the netw
   const content = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
   assert.match(content, /session-length-guard\.js/, "README.md must state what hooks run");
   assert.match(content, /resume-pointer\.js/, "README.md must state what hooks run");
+  assert.match(content, /auto-save\.js/, "README.md must state what hooks run");
   assert.match(content, /nothing is sent over the network|no network traffic/i, "README.md must state nothing is sent over the network");
+});
+
+test("README.md leads with auto-save, explains storage and opt-out, and makes no 76% claim", () => {
+  const content = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.match(content, /Forgot to hand off\? It is already saved\./);
+  assert.match(content, /handoff\/auto\//);
+  assert.match(content, /autoSave/);
+  assert.match(content, /HANDOFF_AUTO_SAVE/);
+  assert.match(content, /--no-auto-save/);
+  assert.doesNotMatch(content, /76%\s*fewer/i);
 });
 
 test("no README or docs text puts a bundled image path in backticks or a code block", () => {
@@ -387,9 +399,11 @@ test("no README or docs text puts a bundled image path in backticks or a code bl
   }
 });
 
-test("CHANGELOG.md has a 0.1.1 entry", () => {
+test("CHANGELOG.md has release entries and Unreleased entry", () => {
   const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
+  assert.match(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must have an Unreleased entry");
+  assert.match(content, /^##\s+\[?0\.2\.0\]?/m, "CHANGELOG.md must have a 0.2.0 entry");
+  assert.match(content, /^##\s+\[?0\.1\.2\]?/m, "CHANGELOG.md must have a 0.1.2 entry");
   assert.match(content, /^##\s+\[?0\.1\.1\]?/m, "CHANGELOG.md must have a 0.1.1 entry");
   assert.match(content, /^##\s+\[?0\.1\.0\]?/m, "CHANGELOG.md must have a 0.1.0 entry");
-  assert.doesNotMatch(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must not keep old Unreleased heading");
 });

@@ -10,11 +10,7 @@
 
 ## Who does the work
 
-Work runs through the harness in `.harness/`. Claude is banned from every role.
-
-| Work | Model |
-| --- | --- |
-| Light | OpenCode DeepSeek Flash (free) |
-| Standard | Gemini Hydrogen through agy |
-| Complex | Gemini Helium through agy |
-| Review | Codex, then a free OpenCode model; always a different family from the author |
+Owner decision, 2026-12-23 (evening, replaces the same-day "Claude does the work" decision): the overnight agy chain in
+`.harness/chain/` builds `docs/plans/v0.2.0.md`, one task at a time. Claude reviews the result and handles the release.
+Do not start the old harness (`.harness/run.sh`); its queue is kept as history.
+Subagents: at most one running at a time in this repo (owner, 2026-12-23).

@@ -47,6 +47,7 @@ test("defaults when no config file or obsidian-memory exists", () => {
     const cfg = loadConfig({ cwd: dir, env: makeEnv(cfgDir) });
     assert.equal(cfg.enabled, true);
     assert.equal(cfg.resume, true);
+    assert.equal(cfg.autoSave, true);
     assert.equal(cfg.layout, "default");
     assert.equal(cfg.handoffDir, ".handoff");
     assert.equal(cfg.handoffAbsDir, path.resolve(dir, ".handoff"));
@@ -473,6 +474,7 @@ test("wrong type for every config key falls back to that key's default only", ()
   const wrongByKey = [
     ["enabled", "true", true],
     ["resume", 1, true],
+    ["autoSave", "false", true],
     ["layout", 42, "default"],
     ["handoffDir", 123, ".handoff"],
     ["mode", true, "block"],
@@ -708,6 +710,7 @@ test("templatePath replaces the log template and missing files fall back to defa
     assert.equal(defaultTpl.source, "default");
     assert.match(defaultTpl.content, /### State/);
     assert.match(defaultTpl.content, /### Killed \/ abandoned/);
+    assert.match(defaultTpl.content, /### Failed attempts\n- none/);
 
     // Custom template inside project root
     const customRel = ".handoff/custom-log.md";

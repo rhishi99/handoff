@@ -40,6 +40,7 @@ test("cli.js --help exits 0 and unknown command exits 1", () => {
   assert.match(help.stdout, /install/i);
   assert.match(help.stdout, /uninstall/i);
   assert.match(help.stdout, /doctor/i);
+  assert.match(help.stdout, /stats/i);
 
   const unknown = runCli(["bogus-command"]);
   assert.equal(unknown.status, 1);
@@ -90,6 +91,7 @@ test("npm pack --dry-run --json includes install/doctor files and excludes dev/s
     "scripts/cli.js",
     "scripts/install.js",
     "scripts/doctor.js",
+    "scripts/stats.js",
     "skills/handoff/scripts/handoff-config.js",
     "hooks/session-length-guard.js",
     "hooks/resume-pointer.js",

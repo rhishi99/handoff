@@ -1,6 +1,6 @@
 {
   "name": "@rhishi99/handoff",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Session handoff skill and token-aware session guard for Claude Code",
   "license": "MIT",
   "repository": {
@@ -14,6 +14,7 @@
     "scripts/cli.js",
     "scripts/install.js",
     "scripts/doctor.js",
+    "scripts/stats.js",
     "hooks/",
     "skills/"
   ],

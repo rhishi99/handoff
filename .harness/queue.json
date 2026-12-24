@@ -427,6 +427,145 @@
       "dependsOn": [
         "h15-npm-package"
       ]
+    },
+    {
+      "id": "h17-savings-stats",
+      "title": "Publish measured context stats in README and landing page",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Add a short section of measured token numbers to README.md and site/index.html. Use only the numbers below, exactly. Do not invent, round up or add any claim about money, percent saved or answer quality beyond what is written here.",
+      "scope": [
+        "README.md",
+        "site/**"
+      ],
+      "touches": [],
+      "acceptance": [
+        "README.md has a section \"## Numbers\" placed right before \"## Quick Start\" and linked from the top link row; site/index.html has the same section between the hero header and the section with id=\"how\", with id=\"numbers\" and a nav link \"Numbers\"",
+        "Headline stat, shown largest: \"142 : 1\" with the text \"Input tokens Claude read for every token it wrote\"",
+        "Table \"What one model call reads, by session depth\" (one model call is one step of Claude, such as one tool use): 50-100k depth reads 75k tokens; 100-150k reads 115k; 150-200k reads 169k (2.25x the 50-100k call); over 300k reads 332k (4.4x, only 27 calls)",
+        "Table \"When a restart pays for itself\", columns: restart at, to read fewer tokens, to cost less on Opus 5.6 / Sonnet 5.6, to cost less on models with 0.1x cache reads. Rows: 150k = 6, 39, 22; 200k = 5, 26, 15; 300k = 4, 16, 10. Text says these numbers are model calls still to come after the restart",
+        "One more stat: \"38k tokens\" is the median context of a session at its first model call; the reader can check their own with /context",
+        "A visible \"Read this before quoting\" note says: replaying the measured sessions with a restart at 150k read only 1 to 3 percent fewer input tokens and did not lower the price-weighted cost, because only 3.3 percent of calls ran past 150k. Restarting at 100k raised the cost. The gain is in sessions that would otherwise run long",
+        "Method line: one developer, 928 Claude Code sessions, 24,420 model calls, 2.0 billion input tokens, 23 November to 23 December 2026, subagent calls excluded, sessions already stopped early (median peak 101k). Break-even assumes the note takes 3 calls at full depth with 3k output, and the new session writes 65k tokens to the 1-hour cache. Price weights link to https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "The site section reuses the existing CSS variables, type scale and .wrap/.head patterns, reads well in light and dark and at 360px width with no horizontal page scroll, and uses no new font, image, script or external request",
+        "node --test and node scripts/hygiene.js pass",
+        "At 360px width all five header nav links are fully visible: .bar nav wraps (flex-wrap with a small row gap) instead of being clipped by .hero overflow-x:clip"
+      ],
+      "dependsOn": [
+        "h16-release-fixes"
+      ]
+    },
+    {
+      "id": "h18-symlink-checker",
+      "title": "Allow check-note.js through a symlinked path, release 0.1.2",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Fix isAllowedCheckNoteScript in hooks/session-length-guard.js. It compares paths as text before resolving symlinks. On macOS /var is a symlink to /private/var and Node resolves __dirname to the real path, so block mode denies the installed checker. Then set the version to 0.1.2. Do not publish.",
+      "scope": [
+        "hooks/**",
+        "tests/**",
+        "package.json",
+        ".claude-plugin/**",
+        "README.md",
+        "docs/**",
+        "CHANGELOG.md"
+      ],
+      "touches": [],
+      "acceptance": [
+        "Test first: tests/session-length-guard.test.js gets a test that makes a --project install, reaches it through a directory symlink (fs.symlinkSync with type 'junction' so it runs on Windows without admin rights), and asserts block mode allows check-note.js given by the symlinked path. The test fails on the old code and does not skip on Windows, Linux or macOS",
+        "isAllowedCheckNoteScript: when the script exists, allow it only if its realpath equals realpath(allowed root) joined with skills/handoff/scripts/check-note.js for at least one allowed root; a root that does not exist is skipped, not an error for the other roots. When the script does not exist, the current text comparison stays",
+        "Still denied, each with a test: a check-note.js outside every allowed root reached through a symlink; an allowed-root check-note.js path whose scripts directory is a link to a folder outside that root; <projectRoot>/skills/handoff/scripts/check-note.js",
+        "Version is 0.1.2 in package.json and .claude-plugin/plugin.json, and every pinned npx or npm command in README.md and docs/INSTALL.md uses 0.1.2. The two packaging tests that pin 0.1.1 are updated to 0.1.2; this task names that change. No other test is weakened or deleted",
+        "CHANGELOG.md has a 0.1.2 entry dated 2026-12-23 with a Fixed line in plain words: block mode refused the note checker when the install path contained a symlink, as on macOS temp folders. The 0.1.1 entry is unchanged",
+        "node --test and node scripts/hygiene.js pass"
+      ],
+      "dependsOn": [
+        "h16-release-fixes"
+      ]
+    },
+    {
+      "id": "h19-honest-numbers",
+      "title": "Rewrite the Numbers section with corrected figures",
+      "enabled": true,
+      "complexity": "standard",
+      "goal": "Replace the content of the Numbers section in README.md and site/index.html. The old one led with a ratio handoff does not change, mixed in automated runs, left out the 200-300k row and rounded break-even counts down. Use only the numbers below, exactly. Add no other claim.",
+      "scope": [
+        "README.md",
+        "site/**"
+      ],
+      "touches": [],
+      "acceptance": [
+        "Both files keep the section in the same place, with the same id/anchor and nav link. The 142 : 1 stat, the 38k stat and the old two tables are gone",
+        "Headline stat, shown largest: \"2.25x\" with the text \"One step at 150-200k context reads 2.25x the input tokens of one step at 50-100k\"",
+        "One table \"What one step reads, by context size\" with the line \"A step is one model call, such as one tool use.\" Columns: context size, input tokens read per step, compared with 50-100k. Rows: 50-100k = 75k, 1x; 100-150k = 116k, 1.55x; 150-200k = 168k, 2.25x; 200-300k = 219k, 2.9x; over 300k = 333k, 4.5x (only 26 steps). No empty cells",
+        "One short paragraph \"When a restart pays off\": restart at 150k and you have read fewer tokens in total by the 7th step after it; at 200k or 300k, by the 5th. Cost takes longer, because cached input is cheap: on Opus and Sonnet 5.5 and 5.6 it is the 40th step at 150k, the 26th at 200k and the 17th at 300k",
+        "A visible note titled \"What this does not show\" says: handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens and cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long",
+        "Method line: one developer, 507 interactive Claude Code sessions, 17,441 steps, 1.48 billion input tokens, 23 November to 23 December 2026; automated runs and subagent steps excluded; most sessions were already stopped early (median peak 109k). Restart figures are a model, not a measurement: the note takes 3 steps at full context with 3k output, and the new session writes 65k tokens to the 1-hour cache. Price weights link to https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "The site reuses the existing section styles, removes CSS that is no longer used, reads well in light and dark and at 360px width with no horizontal page scroll, and adds no font, image, script or external request",
+        "node --test and node scripts/hygiene.js pass"
+      ],
+      "dependsOn": [
+        "h18-symlink-checker"
+      ]
+    },
+    {
+      "id": "h20-stats-command",
+      "title": "Add a local handoff stats command",
+      "enabled": true,
+      "complexity": "complex",
+      "goal": "Add scripts/stats.js and a `handoff stats` CLI command so any user can measure their own Claude Code sessions. It reads local transcripts, prints totals and sends nothing. The tool owner collects no data.",
+      "scope": [
+        "scripts/**",
+        "tests/**",
+        "package.json",
+        "README.md",
+        "CHANGELOG.md"
+      ],
+      "touches": [],
+      "acceptance": [
+        "`handoff stats` reads *.jsonl under <CLAUDE_CONFIG_DIR or ~/.claude>/projects read-only, line by line as a stream, and skips unreadable files and malformed lines. --dir <path> overrides the folder",
+        "A step is one assistant message with usage, counted once per message id across all files. Context = input_tokens + cache_read_input_tokens + cache_creation_input_tokens. Steps with isSidechain, subagent files, and sessions whose entrypoint contains \"sdk\" are excluded; --include-automated adds the sdk sessions",
+        "Output: sessions, steps, input tokens, median peak context, share of steps and sessions over 150k, and mean input tokens per step for 0-50k, 50-100k, 100-150k, 150-200k, 200-300k and over 300k with step counts",
+        "--since and --until take YYYY-MM-DD. --split YYYY-MM-DD prints the same shares and the mean context per step for sessions started before and from that date side by side, with a line saying a before/after difference is not proof of cause",
+        "--json prints the same data as JSON. No output, in any mode, contains a path, project name, session id, prompt text or model reply; a test proves it with a marker string planted in the fixtures",
+        "No network module is required and no file is written; a test checks both. No data or a missing folder gives a clear message and exit 0",
+        "Tests use temporary fixture folders and cover duplicate message ids, sidechain, sdk, malformed lines, bucket edges, date filters and --split. CLI help lists stats, and npm pack includes scripts/stats.js",
+        "README has a short \"Measure your own sessions\" part under Numbers with the command, and says it runs locally and sends nothing. CHANGELOG has an Unreleased entry",
+        "node --test and node scripts/hygiene.js pass"
+      ],
+      "dependsOn": [
+        "h19-honest-numbers"
+      ]
+    },
+    {
+      "id": "h21-comparison",
+      "title": "Publish the before/after result and a comparison table",
+      "enabled": false,
+      "complexity": "standard",
+      "goal": "Add a measured before/after result and a comparison with popular alternatives to README.md and site/index.html. Use only the facts below, exactly. Add no other claim, and never say best, first or only.",
+      "scope": [
+        "README.md",
+        "site/**"
+      ],
+      "touches": [],
+      "acceptance": [
+        "Headline stat in Numbers, replacing 2.25x as the largest: \"76% fewer\" with the text \"Share of steps run past 150k tokens fell from 10.5% to 2.5% after the token guard was switched on\". The 2.25x table stays below it",
+        "Next to it, a before/after table: steps past 150k 10.5% -> 2.5%; sessions past 150k 23.7% -> 9.6%; mean input tokens per step 98.6k -> 82.7k (16% fewer)",
+        "A visible note says: one developer, 80 sessions before and 426 after, 23 November to 23 December 2026; not a controlled test; a simpler message-count reminder ran before; the guard measured is the personal hook this plugin grew from. 95% range for the 76% figure: 48 to 87 percent",
+        "The \"What this does not show\" note stays, and gains: resumed sessions did not reach their first code edit in fewer steps (18 against 15), so no claim is made about better answers or faster starts",
+        "A \"How it compares\" table, checked 23 December 2026, with columns handoff, /compact (built in), claude-mem, willseltzer/claude-handoff, REMvisual/claude-handoff, ostikwhy-blip/claude-code-handoff-skill, and a link for each project",
+        "Row \"Denies new work at a token limit\": yes, 150k by default; no; no; no; no; no",
+        "Row \"Next session is pointed to the note automatically\": yes; continues in the same session; yes, injects an index; no, run /handoff:resume; no, paste a prompt; no, ask to resume",
+        "Row \"Extra background process\": none; none; local worker (Bun); none; none; none",
+        "Row \"Searches old sessions\": no; no; yes; no; no; no",
+        "Row \"Checks repo changes on resume\": no; no; not checked; yes; not checked; yes",
+        "One line under the table says when to pick something else: claude-mem to search past work, /compact to stay in the same session",
+        "The site table scrolls inside its own container at 360px, reads well in light and dark, and adds no font, image, script or external request",
+        "node --test and node scripts/hygiene.js pass"
+      ],
+      "dependsOn": [
+        "h20-stats-command"
+      ]
     }
   ]
 }

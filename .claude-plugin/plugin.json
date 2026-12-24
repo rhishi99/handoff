@@ -1,6 +1,6 @@
 {
   "name": "handoff",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Standardized /handoff skill with a token-aware session-length guard and resume pointer hook for Claude Code.",
   "author": {
     "name": "rhishi99",
@@ -27,6 +27,13 @@
       "type": "boolean",
       "title": "Show resume pointer",
       "description": "Emit a one-line resume pointer on SessionStart when a handoff file exists.",
+      "default": true,
+      "required": false
+    },
+    "auto_save": {
+      "type": "boolean",
+      "title": "Auto-save sessions",
+      "description": "Save a short redacted summary on SessionEnd and PreCompact when /handoff was not run.",
       "default": true,
       "required": false
     },
