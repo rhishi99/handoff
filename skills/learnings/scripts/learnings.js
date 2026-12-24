@@ -445,8 +445,80 @@ function extractFirstToken(text) {
   return { token: s.slice(0, spaceIdx), rest: s.slice(spaceIdx) };
 }
 
+function stripLeadingDirChanges(command) {
+  let s = String(command || "");
+  for (;;) {
+    const trimmed = s.trimStart();
+    if (!trimmed) return s;
+
+    const envStripped = stripLeadingEnvAssignments(trimmed);
+    const m = envStripped.match(/^(?:cd|pushd|set-location)(?=$|\s|;|&&)/i);
+    if (!m) return trimmed;
+
+    const rest = envStripped.slice(m[0].length);
+    let i = 0;
+    let sepEnd = -1;
+    let badOp = false;
+    while (i < rest.length) {
+      const ch = rest[i];
+      if (ch === "'") {
+        i += 1;
+        while (i < rest.length && rest[i] !== "'") i += 1;
+        if (i < rest.length) i += 1;
+        continue;
+      }
+      if (ch === '"') {
+        i += 1;
+        while (i < rest.length) {
+          if (rest[i] === "\\" && i + 1 < rest.length) {
+            i += 2;
+            continue;
+          }
+          if (rest[i] === '"') {
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === "\n") {
+        sepEnd = i + 1;
+        break;
+      }
+      if (ch === "\r") {
+        sepEnd = rest[i + 1] === "\n" ? i + 2 : i + 1;
+        break;
+      }
+      if (ch === ";") {
+        sepEnd = i + 1;
+        break;
+      }
+      if (ch === "&") {
+        if (rest[i + 1] === "&") {
+          sepEnd = i + 2;
+          break;
+        }
+        badOp = true;
+        break;
+      }
+      if (ch === "|") {
+        badOp = true;
+        break;
+      }
+      i += 1;
+    }
+
+    if (badOp || sepEnd === -1) return trimmed;
+
+    const remainder = rest.slice(sepEnd).trimStart();
+    if (!remainder) return trimmed;
+    s = remainder;
+  }
+}
+
 function extractProgram(command) {
-  const stripped = stripLeadingEnvAssignments(command);
+  const stripped = stripLeadingEnvAssignments(stripLeadingDirChanges(command));
   const { token } = extractFirstToken(stripped);
   if (!token) return "unknown";
   const parts = token.split(/[\\/]/);
@@ -458,7 +530,8 @@ function extractProgram(command) {
 
 function normalizeCommandShape(command) {
   const redacted = redactSecrets(String(command || ""));
-  const single = sanitizeControlChars(redacted).replace(/\s+/g, " ").trim();
+  const withoutDir = stripLeadingDirChanges(redacted);
+  const single = sanitizeControlChars(withoutDir).replace(/\s+/g, " ").trim();
   if (!single) return "unknown";
 
   const stripped = stripLeadingEnvAssignments(single);
@@ -513,7 +586,7 @@ function isBlockedError(output) {
 
 function isTestRunnerCommand(program, command) {
   if (TEST_RUNNER_DIRECT.has(program)) return true;
-  const stripped = stripLeadingEnvAssignments(command).trim();
+  const stripped = stripLeadingEnvAssignments(stripLeadingDirChanges(command)).trim();
   return TEST_RUNNER_CMD_RE.test(stripped);
 }
 
@@ -545,9 +618,10 @@ function classifyErrorKind(output) {
 }
 
 function isTrivialShape(shape) {
-  const { token } = extractFirstToken(shape);
+  const cleaned = stripLeadingDirChanges(shape);
+  const { token } = extractFirstToken(cleaned);
   if (TRIVIAL_PROGRAMS.has(token)) return true;
-  if (/^git status(?:\s+-[A-Za-z-]+)*$/.test(shape)) return true;
+  if (/^git status(?:\s+-[A-Za-z-]+)*$/.test(cleaned)) return true;
   return false;
 }
 
@@ -667,8 +741,8 @@ function streamTranscriptFile(fileInfo, fileIndex, sessionsMap, globalOrderRef) 
           if (!toolUseId) continue;
           const existing = session.resultsById.get(toolUseId);
           const isError = block.is_error === true;
-          const output = extractResultText(block.content);
           if (!existing || (!existing.isError && isError)) {
+            const output = isError ? extractResultText(block.content) : "";
             session.resultsById.set(toolUseId, {
               isError,
               output,
@@ -683,7 +757,7 @@ function streamTranscriptFile(fileInfo, fileIndex, sessionsMap, globalOrderRef) 
   });
 }
 
-function deduplicateSessions(sessionsMap) {
+function deduplicateSessions(sessionsMap, cutoffMs = null) {
   // Attach results within each session first, then also build a fallback map for split files.
   const globalResults = new Map();
   for (const session of sessionsMap.values()) {
@@ -713,6 +787,7 @@ function deduplicateSessions(sessionsMap) {
           }
         }
       }
+      if (cutoffMs !== null && call.timestampMs < cutoffMs) continue;
       if (!call.lastSeenMs) call.lastSeenMs = call.timestampMs;
       call.program = extractProgram(call.command);
       call.shape = normalizeCommandShape(call.command);
@@ -744,10 +819,9 @@ function findFailureGroups(sessions) {
 
       const output = call.output || "";
       if (isUserDeclinedOrInterrupted(output)) continue;
+      if (isExpectedFailure(call.program, call.command, output)) continue;
 
       const blocked = isBlockedError(output);
-      if (!blocked && isExpectedFailure(call.program, call.command, output)) continue;
-
       const kind = blocked ? "blocked" : classifyErrorKind(output);
       const id = shortHash(`${call.program}\0${kind}\0${call.shape}`);
 
@@ -1274,8 +1348,8 @@ function computeProgramLookup(sessions) {
       if (!call.hasResult || !call.isError) continue;
       const output = call.output || "";
       if (isUserDeclinedOrInterrupted(output)) continue;
+      if (isExpectedFailure(call.program, call.command, output)) continue;
       const blocked = isBlockedError(output);
-      if (!blocked && isExpectedFailure(call.program, call.command, output)) continue;
       const kind = blocked ? "blocked" : classifyErrorKind(output);
       const id = shortHash(`${call.program}\0${kind}\0${call.shape}`);
       if (!lookup.has(id)) {
@@ -1322,9 +1396,7 @@ function computeLessonStats(sessions, accepted) {
         if (!call.hasResult) continue;
         const output = call.output || "";
         if (isUserDeclinedOrInterrupted(output)) continue;
-        const blocked = isBlockedError(output);
-        const isFailure =
-          call.isError && (blocked || !isExpectedFailure(call.program, call.command, output));
+        const isFailure = call.isError && !isExpectedFailure(call.program, call.command, output);
         callsByProgram.get(call.program).push({
           timestampMs: call.timestampMs,
           isFailure,
@@ -1420,7 +1492,7 @@ async function scanLearnings(opts = {}, env = process.env) {
     await streamTranscriptFile(files[i], i, sessionsMap, globalOrderRef);
   }
 
-  const sessions = deduplicateSessions(sessionsMap);
+  const sessions = deduplicateSessions(sessionsMap, cutoffMs);
   let scannedCalls = 0;
   for (const s of sessions) scannedCalls += s.calls.length;
 
@@ -1617,6 +1689,7 @@ module.exports = {
   resolveLessonsDir,
   resolveProjectsDir,
   scanLearnings,
+  streamTranscriptFile,
   updateStateLastScan,
   validateRuleText,
   writeStateFile,

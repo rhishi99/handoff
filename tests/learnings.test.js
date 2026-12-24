@@ -1387,3 +1387,309 @@ test("cli.js forwards learnings accept, list, reject, and remove", () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("skips leading cd, pushd, and Set-Location segments before classifying, shaping, and trivial checks", () => {
+  const learnings = require(LEARNINGS_PATH);
+
+  assert.equal(learnings.extractProgram("cd /x && grep -n foo a.js"), "grep");
+  assert.equal(learnings.extractProgram('cd "/x/my dir" && grep -n foo a.js'), "grep");
+  assert.equal(learnings.extractProgram("pushd '/x/a && b'; npm test"), "npm");
+  assert.equal(learnings.extractProgram('Set-Location -Path "C:\\my repo"\npytest tests/a.py'), "pytest");
+  assert.equal(learnings.extractProgram("cd /x && pushd /y; Set-Location z\ngrep foo bar"), "grep");
+  assert.equal(learnings.extractProgram("cd;grep foo a.js"), "grep");
+  assert.equal(learnings.extractProgram("cd /x"), "cd");
+  assert.equal(learnings.extractProgram("cd /x;"), "cd");
+  assert.equal(learnings.extractProgram("cd /x && cd /y"), "cd");
+
+  assert.equal(learnings.normalizeCommandShape("cd /x && grep -n foo a.js"), "grep -n foo a.js");
+  assert.equal(learnings.normalizeCommandShape("cd /x\nnpm test"), "npm test");
+  assert.equal(learnings.isTrivialShape("cd /x && npm test"), false);
+  assert.equal(learnings.isTrivialShape("cd /x && git status"), true);
+  assert.equal(learnings.isTrivialShape(learnings.normalizeCommandShape("cd /x && cd /y")), true);
+
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const projects = path.join(tmp, "projects");
+
+    const buildSession = (sid, idx) => [
+      // cd + grep exit 1 and cd + npm test failing tests across 2 sessions -> expected failures, excluded
+      ...(idx <= 2
+        ? [
+            ...callPair({
+              id: `cg_${idx}_1`,
+              command: `cd /repo/dir${idx} && grep -n foo a.js`,
+              output: "Exit code 1",
+              isError: true,
+              sessionId: sid,
+              timestamp: "2026-12-20T10:00:00.000Z",
+            }),
+            ...callPair({
+              id: `cg_${idx}_2`,
+              command: `cd "/repo/dir ${idx}" && grep -n foo a.js`,
+              output: "Exit code 1",
+              isError: true,
+              sessionId: sid,
+              timestamp: "2026-12-20T10:01:00.000Z",
+            }),
+            ...callPair({
+              id: `ct_${idx}_1`,
+              command: `cd /repo/dir${idx} && npm test`,
+              output: "Exit code 1\nTests: 1 failed, 2 passed, 3 total",
+              isError: true,
+              sessionId: sid,
+              timestamp: "2026-12-20T10:02:00.000Z",
+            }),
+            ...callPair({
+              id: `ct_${idx}_2`,
+              command: `pushd '/repo/dir ${idx}'; npm test`,
+              output: "Exit code 1\nTests: 2 failed, 1 passed, 3 total",
+              isError: true,
+              sessionId: sid,
+              timestamp: "2026-12-20T10:03:00.000Z",
+            }),
+            ...callPair({
+              id: `sep_${idx}`,
+              command: `marker-${["alpha", "beta", "gamma"][idx - 1]}`,
+              output: "ok",
+              sessionId: sid,
+              timestamp: "2026-12-20T10:03:30.000Z",
+            }),
+          ]
+        : []),
+      // Repeated 3-step sequence wrapped in cd ... && -> must NOT be dropped as trivial
+      ...callPair({
+        id: `cs_${idx}_1`,
+        command: `cd /repo/dir${idx} && node step1.js`,
+        output: "ok",
+        sessionId: sid,
+        timestamp: "2026-12-20T10:04:00.000Z",
+      }),
+      ...callPair({
+        id: `cs_${idx}_2`,
+        command: `Set-Location "C:\\repo ${idx}"; node step2.js`,
+        output: "ok",
+        sessionId: sid,
+        timestamp: "2026-12-20T10:05:00.000Z",
+      }),
+      ...callPair({
+        id: `cs_${idx}_3`,
+        command: `cd /repo/dir${idx}\nnode step3.js`,
+        output: "ok",
+        sessionId: sid,
+        timestamp: "2026-12-20T10:06:00.000Z",
+      }),
+    ];
+
+    writeJsonl(path.join(projects, "proj", "s1.jsonl"), buildSession("s-1", 1));
+    writeJsonl(path.join(projects, "proj", "s2.jsonl"), buildSession("s-2", 2));
+    writeJsonl(path.join(projects, "proj", "s3.jsonl"), buildSession("s-3", 3));
+
+    const res = runLearnings(["scan", "--dir", projects, "--json"], makeEnv(claudeDir));
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+
+    assert.equal(data.groups.length, 0, JSON.stringify(data.groups, null, 2));
+    assert.equal(data.sequences.length, 1, JSON.stringify(data.sequences, null, 2));
+    assert.deepEqual(data.sequences[0].shapes, ["node step1.js", "node step2.js", "node step3.js"]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("excludes test runner failing output even when it contains 'blocked by', while keeping real hook blocks", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const projects = path.join(tmp, "projects");
+
+    writeJsonl(path.join(projects, "proj", "s1.jsonl"), [
+      // Test run with failing tests whose text happens to mention "blocked by" -> excluded
+      ...callPair({
+        id: "tb_1",
+        command: "node --test tests/guard.test.js",
+        output: "Exit code 1\n✖ blocked by guard\nℹ tests 3\nℹ pass 2\nℹ fail 1",
+        isError: true,
+        sessionId: "s-1",
+      }),
+      ...callPair({
+        id: "tb_2",
+        command: "node --test tests/guard.test.js",
+        output: "Exit code 1\n✖ request blocked by policy\nℹ tests 3\nℹ pass 2\nℹ fail 1",
+        isError: true,
+        sessionId: "s-1",
+      }),
+      // Real hook block with no test runner output and no plain exit code 1 -> still reported
+      ...callPair({
+        id: "hb_1",
+        command: "npm test",
+        output: "PreToolUse:Bash hook error: blocked by handoff session length limit",
+        isError: true,
+        sessionId: "s-1",
+      }),
+      ...callPair({
+        id: "hb_2",
+        command: "npm test",
+        output: "PreToolUse:Bash hook error: blocked by handoff session length limit",
+        isError: true,
+        sessionId: "s-1",
+      }),
+    ]);
+
+    writeJsonl(path.join(projects, "proj", "s2.jsonl"), [
+      ...callPair({
+        id: "tb_3",
+        command: "node --test tests/guard.test.js",
+        output: "Exit code 1\n✖ blocked by guard\nℹ tests 3\nℹ pass 2\nℹ fail 1",
+        isError: true,
+        sessionId: "s-2",
+      }),
+      ...callPair({
+        id: "hb_3",
+        command: "npm test",
+        output: "Permission to use Bash has been denied by hook",
+        isError: true,
+        sessionId: "s-2",
+      }),
+    ]);
+
+    const res = runLearnings(["scan", "--dir", projects, "--json"], makeEnv(claudeDir));
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+
+    assert.equal(data.groups.length, 1, JSON.stringify(data.groups, null, 2));
+    assert.equal(data.groups[0].program, "npm");
+    assert.equal(data.groups[0].kind, "blocked");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("leaves out tool calls whose own timestamp is older than --days even in a recently modified file", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const projects = path.join(tmp, "projects");
+    const oldTs = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
+    const recentTs = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+
+    writeJsonl(path.join(projects, "proj", "s1.jsonl"), [
+      ...callPair({
+        id: "old_1",
+        command: "stalecli --bad",
+        output: "unknown option --bad",
+        isError: true,
+        sessionId: "s-1",
+        timestamp: oldTs,
+      }),
+      ...callPair({
+        id: "old_2",
+        command: "stalecli --bad",
+        output: "unknown option --bad",
+        isError: true,
+        sessionId: "s-1",
+        timestamp: oldTs,
+      }),
+      ...callPair({
+        id: "new_1",
+        command: "freshcli --bad",
+        output: "unknown option --bad",
+        isError: true,
+        sessionId: "s-1",
+        timestamp: recentTs,
+      }),
+      ...callPair({
+        id: "new_2",
+        command: "freshcli --bad",
+        output: "unknown option --bad",
+        isError: true,
+        sessionId: "s-1",
+        timestamp: recentTs,
+      }),
+    ]);
+
+    writeJsonl(path.join(projects, "proj", "s2.jsonl"), [
+      ...callPair({
+        id: "old_3",
+        command: "stalecli --bad",
+        output: "unknown option --bad",
+        isError: true,
+        sessionId: "s-2",
+        timestamp: oldTs,
+      }),
+      ...callPair({
+        id: "new_3",
+        command: "freshcli --bad",
+        output: "unknown option --bad",
+        isError: true,
+        sessionId: "s-2",
+        timestamp: recentTs,
+      }),
+    ]);
+
+    const res30 = runLearnings(["scan", "--dir", projects, "--days", "30", "--json"], makeEnv(claudeDir));
+    assert.equal(res30.status, 0, res30.stderr);
+    const data30 = JSON.parse(res30.stdout);
+
+    assert.equal(data30.scannedCalls, 3);
+    assert.deepEqual(
+      data30.groups.map((g) => g.program),
+      ["freshcli"]
+    );
+
+    const res60 = runLearnings(["scan", "--dir", projects, "--days", "60", "--json"], makeEnv(claudeDir));
+    assert.equal(res60.status, 0, res60.stderr);
+    const data60 = JSON.parse(res60.stdout);
+
+    assert.equal(data60.scannedCalls, 6);
+    assert.deepEqual(
+      data60.groups.map((g) => g.program).sort(),
+      ["freshcli", "stalecli"]
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("keeps tool result text in memory only when is_error is true", async () => {
+  const learnings = require(LEARNINGS_PATH);
+  assert.equal(typeof learnings.streamTranscriptFile, "function");
+
+  const tmp = makeTempDir();
+  try {
+    const filePath = path.join(tmp, "proj", "s1.jsonl");
+    const bigFileRead = "file content line\n".repeat(500);
+    writeJsonl(filePath, [
+      toolResult({
+        toolUseId: "tu_read_ok",
+        content: bigFileRead,
+        isError: false,
+        sessionId: "s-1",
+      }),
+      toolResult({
+        toolUseId: "tu_bash_err",
+        content: "Exit code 1\nunknown option --bad",
+        isError: true,
+        sessionId: "s-1",
+      }),
+    ]);
+
+    const stat = fs.statSync(filePath);
+    const sessionsMap = new Map();
+    await learnings.streamTranscriptFile(
+      { path: filePath, mtimeMs: stat.mtimeMs },
+      0,
+      sessionsMap,
+      { value: 0 }
+    );
+
+    const session = sessionsMap.get("s:s-1");
+    assert.ok(session);
+    assert.equal(session.resultsById.get("tu_read_ok").output, "");
+    assert.equal(session.resultsById.get("tu_read_ok").isError, false);
+    assert.equal(session.resultsById.get("tu_bash_err").isError, true);
+    assert.match(session.resultsById.get("tu_bash_err").output, /unknown option --bad/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

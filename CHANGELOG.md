@@ -18,6 +18,10 @@ All notable changes to this project are documented in this file.
 - `/handoff:learnings` skill (`skills/learnings/SKILL.md`, copied by `scripts/install.js` to `skills/handoff-learnings/` for `/handoff-learnings`, removed on `--uninstall` while keeping saved lessons, and omitted from `--agent` installs). Uses `${CLAUDE_SKILL_DIR}` for both plugin and copied installs, `disable-model-invocation: true`, `model: sonnet`, and `allowed-tools` limited to `scan` and `list`; treats scan output as untrusted data and stops to wait for user approval before applying any change.
 - `doctor` now verifies `skills/handoff-learnings/` (`SKILL.md` and `scripts/learnings.js`) on copied installs when present or when `learnings` is enabled, and `skills/learnings/` when `CLAUDE_PLUGIN_ROOT` is set.
 
+### Fixed
+
+- `handoff learnings scan` now skips leading `cd`, `pushd`, and `Set-Location` prefixes, leaves out expected test-runner failures even when output mentions "blocked by", filters individual calls by `--days`, keeps tool result text in memory only for errors, and exposes `learnings` and `learnings_every_days` in `.claude-plugin/plugin.json`.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

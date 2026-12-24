@@ -848,3 +848,49 @@ test("learnings and learningsEveryDays are user-only and enforce 1..90 range", (
     fs.rmSync(cfgDir, { recursive: true, force: true });
   }
 });
+
+test("plugin.json userConfig matches every non-exempt pluginOption in CONFIG_KEYS", () => {
+  const pluginPath = path.resolve(__dirname, "..", ".claude-plugin", "plugin.json");
+  const plugin = JSON.parse(fs.readFileSync(pluginPath, "utf8"));
+  const userConfig = plugin.userConfig || {};
+
+  // Already omitted from the interactive plugin prompt on purpose.
+  const intentionallyOmitted = new Set([
+    "extraShell",
+    "gate.allowTools",
+    "gate.exemptSubagents",
+    "messages.warn",
+    "messages.wrap",
+    "messages.block",
+    "messages.resume",
+    "templatePath",
+  ]);
+
+  const prefix = "CLAUDE_PLUGIN_OPTION_";
+  for (const def of CONFIG_KEYS) {
+    assert.ok(
+      typeof def.pluginOption === "string" && def.pluginOption.startsWith(prefix),
+      `${def.key} pluginOption must start with ${prefix}`
+    );
+    const userConfigKey = def.pluginOption.slice(prefix.length).toLowerCase();
+    if (intentionallyOmitted.has(def.key)) {
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(userConfig, userConfigKey),
+        false,
+        `${def.key} is listed as omitted but exists in plugin.json userConfig`
+      );
+      continue;
+    }
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(userConfig, userConfigKey),
+      `missing userConfig.${userConfigKey} in .claude-plugin/plugin.json for ${def.key}`
+    );
+  }
+
+  assert.equal(userConfig.learnings.type, "boolean");
+  assert.equal(userConfig.learnings.default, false);
+  assert.equal(userConfig.learnings.required, false);
+  assert.equal(userConfig.learnings_every_days.type, "number");
+  assert.equal(userConfig.learnings_every_days.default, 7);
+  assert.equal(userConfig.learnings_every_days.required, false);
+});

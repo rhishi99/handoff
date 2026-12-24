@@ -71,11 +71,11 @@ Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty te
 
 ## Plugin `userConfig` options
 
-`.claude-plugin/plugin.json` exposes the core scalar options through `userConfig` (all `required: false`): `enabled`, `resume`, `auto_save`, `mode`, `layout`, `handoff_dir`, `warn_tokens`, `wrap_tokens`, `block_tokens`, and `step_tokens`. Claude Code exports these to hooks as `CLAUDE_PLUGIN_OPTION_<UPPER_KEY>`.
+`.claude-plugin/plugin.json` exposes the core scalar options through `userConfig` (all `required: false`): `enabled`, `resume`, `auto_save`, `learnings`, `learnings_every_days`, `mode`, `layout`, `handoff_dir`, `warn_tokens`, `wrap_tokens`, `block_tokens`, and `step_tokens`. Claude Code exports these to hooks as `CLAUDE_PLUGIN_OPTION_<UPPER_KEY>`.
 
 - `layout`, `handoff_dir`, and `block_tokens` intentionally omit a static `default` so auto-detection (`obsidian-memory/`), layout-derived directory names, and `sdk*` headless defaults (`200000`) continue to work when left unset.
 - Array keys (`extraShell`, `gate.allowTools`) are omitted because `userConfig` only supports `string`, `number`, `boolean`, `directory`, and `file` input types.
-- `gate.exemptSubagents`, `learnings`, `learningsEveryDays`, and message-template keys (`messages.*`) are configured via JSON files or environment variables to keep the interactive plugin prompt focused on the primary options.
+- `gate.exemptSubagents` and message-template keys (`messages.*`) are configured via JSON files or environment variables to keep the interactive plugin prompt focused on the primary options.
 
 ## Local data and privacy
 

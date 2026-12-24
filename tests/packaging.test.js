@@ -242,6 +242,34 @@ test("docs/CONFIGURATION.md documents all keys, doc URLs, userConfig rationale, 
   }
 });
 
+test("docs/CONFIGURATION.md userConfig section matches .claude-plugin/plugin.json", () => {
+  const plugin = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "plugin.json"), "utf8"));
+  const doc = fs.readFileSync(path.join(ROOT, "docs", "CONFIGURATION.md"), "utf8");
+  const match = doc.match(/## Plugin `userConfig` options\r?\n\r?\n([^\r\n]+)\r?\n\r?\n([\s\S]*?)(?=\r?\n## |\s*$)/);
+  assert.ok(match, "docs/CONFIGURATION.md must have a Plugin userConfig options section");
+  const [, intro, bullets] = match;
+
+  const omissionLines = bullets
+    .split(/\r?\n/)
+    .filter((line) => /omitted|configured via JSON files/i.test(line))
+    .join("\n");
+
+  for (const key of Object.keys(plugin.userConfig || {})) {
+    assert.ok(
+      intro.includes(`\`${key}\``),
+      `docs/CONFIGURATION.md userConfig intro must list \`${key}\``
+    );
+    assert.ok(
+      !omissionLines.includes(`\`${key}\``),
+      `docs/CONFIGURATION.md userConfig omission bullets must not list exposed key \`${key}\``
+    );
+  }
+  assert.ok(
+    !/`learningsEveryDays`/.test(omissionLines),
+    "docs/CONFIGURATION.md userConfig omission bullets must not claim learningsEveryDays is omitted"
+  );
+});
+
 test("README.md links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md and every relative link and scripts/ path exists", () => {
   const readmePath = path.join(ROOT, "README.md");
   const content = fs.readFileSync(readmePath, "utf8");

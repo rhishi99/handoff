@@ -37,6 +37,20 @@
       "default": true,
       "required": false
     },
+    "learnings": {
+      "type": "boolean",
+      "title": "Command review reminders",
+      "description": "Remind on SessionStart when a command review is due. /handoff:learnings always works when this is false.",
+      "default": false,
+      "required": false
+    },
+    "learnings_every_days": {
+      "type": "number",
+      "title": "Command review interval (days)",
+      "description": "Whole number of days (1 to 90) between command review reminders when learnings is enabled.",
+      "default": 7,
+      "required": false
+    },
     "mode": {
       "type": "string",
       "title": "Guard mode",
