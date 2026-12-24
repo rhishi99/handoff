@@ -539,7 +539,7 @@ test("README.md, docs/CONFIGURATION.md, and docs/INSTALL.md document learnings, 
 test("CHANGELOG.md has release entries and Unreleased entry", () => {
   const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
   assert.match(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must have an Unreleased entry");
-  assert.match(content, /^##\s+\[0\.3\.0\]\s*$/m, "CHANGELOG.md must have an undated ## [0.3.0] entry");
+  assert.match(content, /^##\s+\[0\.3\.0\] - \d{4}-\d{2}-\d{2}\s*$/m, "CHANGELOG.md must have a dated ## [0.3.0] entry");
   assert.match(content, /^##\s+\[?0\.2\.0\]?/m, "CHANGELOG.md must have a 0.2.0 entry");
   assert.match(content, /^##\s+\[?0\.1\.2\]?/m, "CHANGELOG.md must have a 0.1.2 entry");
   assert.match(content, /^##\s+\[?0\.1\.1\]?/m, "CHANGELOG.md must have a 0.1.1 entry");
