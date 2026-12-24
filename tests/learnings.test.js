@@ -951,3 +951,439 @@ test("cli.js forwards handoff learnings scan and --help lists learnings", () => 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("reject hides failure groups and sequences from later scans, and remove restores them", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const projects = path.join(tmp, "projects");
+
+    const lines1 = [
+      ...callPair({ id: "f1", command: "docker compose up --bad", output: "unknown option --bad", isError: true, sessionId: "s-1" }),
+      ...callPair({ id: "f2", command: "docker compose up --bad", output: "unknown option --bad", isError: true, sessionId: "s-1" }),
+      ...callPair({ id: "q1a", command: "node a.js", output: "ok", sessionId: "s-1", timestamp: "2026-12-20T11:00:00.000Z" }),
+      ...callPair({ id: "q1b", command: "node b.js", output: "ok", sessionId: "s-1", timestamp: "2026-12-20T11:01:00.000Z" }),
+      ...callPair({ id: "q1c", command: "node c.js", output: "ok", sessionId: "s-1", timestamp: "2026-12-20T11:02:00.000Z" }),
+    ];
+    const lines2 = [
+      ...callPair({ id: "f3", command: "docker compose up --bad", output: "unknown option --bad", isError: true, sessionId: "s-2" }),
+      ...callPair({ id: "q2a", command: "node a.js", output: "ok", sessionId: "s-2", timestamp: "2026-12-20T11:00:00.000Z" }),
+      ...callPair({ id: "q2b", command: "node b.js", output: "ok", sessionId: "s-2", timestamp: "2026-12-20T11:01:00.000Z" }),
+      ...callPair({ id: "q2c", command: "node c.js", output: "ok", sessionId: "s-2", timestamp: "2026-12-20T11:02:00.000Z" }),
+    ];
+    const lines3 = [
+      ...callPair({ id: "q3a", command: "node a.js", output: "ok", sessionId: "s-3", timestamp: "2026-12-20T11:00:00.000Z" }),
+      ...callPair({ id: "q3b", command: "node b.js", output: "ok", sessionId: "s-3", timestamp: "2026-12-20T11:01:00.000Z" }),
+      ...callPair({ id: "q3c", command: "node c.js", output: "ok", sessionId: "s-3", timestamp: "2026-12-20T11:02:00.000Z" }),
+    ];
+    writeJsonl(path.join(projects, "proj", "s1.jsonl"), lines1);
+    writeJsonl(path.join(projects, "proj", "s2.jsonl"), lines2);
+    writeJsonl(path.join(projects, "proj", "s3.jsonl"), lines3);
+
+    const env = makeEnv(claudeDir);
+    const initial = JSON.parse(runLearnings(["scan", "--dir", projects, "--json"], env).stdout);
+    assert.equal(initial.groups.length, 1);
+    assert.equal(initial.sequences.length, 1);
+    const failId = initial.groups[0].id;
+    const seqId = initial.sequences[0].id;
+
+    // Reject both the failure group and the sequence
+    const rej1 = runLearnings(["reject", failId], env);
+    assert.equal(rej1.status, 0, rej1.stderr);
+    const rej2 = runLearnings(["reject", seqId], env);
+    assert.equal(rej2.status, 0, rej2.stderr);
+
+    // Neither comes back on later scans
+    const afterReject = JSON.parse(runLearnings(["scan", "--dir", projects, "--json"], env).stdout);
+    assert.equal(afterReject.groups.length, 0);
+    assert.equal(afterReject.sequences.length, 0);
+
+    // list shows rejections
+    const listed = JSON.parse(runLearnings(["list", "--json"], env).stdout);
+    assert.deepEqual(listed.rejected.sort(), [failId, seqId].sort());
+
+    // remove restores only the removed group
+    const rem = runLearnings(["remove", failId], env);
+    assert.equal(rem.status, 0, rem.stderr);
+    const afterRemove = JSON.parse(runLearnings(["scan", "--dir", projects, "--json"], env).stdout);
+    assert.equal(afterRemove.groups.length, 1);
+    assert.equal(afterRemove.groups[0].id, failId);
+    assert.equal(afterRemove.sequences.length, 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("accept saves clean one-line rule, removes control chars, supports script/hook without running or creating, and list/remove manage state", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const env = makeEnv(claudeDir);
+
+    // Trailing single newline is fine; embedded control chars are removed.
+    const ruleFile = path.join(tmp, "rule.txt");
+    fs.writeFileSync(ruleFile, "Use --dry-run\x00\x07 before\x1b applying.\n", "utf8");
+
+    const accRule = runLearnings(
+      ["accept", "rule001", "--kind", "rule", "--rule-file", ruleFile, "--program", "MyTool"],
+      env
+    );
+    assert.equal(accRule.status, 0, accRule.stderr);
+
+    // Accept script & hook pointing to non-existent files: must never create or execute them.
+    const missingScript = path.join(tmp, "does-not-exist-script.sh");
+    const missingHook = path.join(tmp, "does-not-exist-hook.js");
+    const accScript = runLearnings(["accept", "scr001", "--kind", "script", "--path", missingScript], env);
+    assert.equal(accScript.status, 0, accScript.stderr);
+    const accHook = runLearnings(["accept", "hk001", "--kind", "hook", "--path", missingHook], env);
+    assert.equal(accHook.status, 0, accHook.stderr);
+    assert.equal(fs.existsSync(missingScript), false);
+    assert.equal(fs.existsSync(missingHook), false);
+
+    // list --json and text output
+    const listRes = runLearnings(["list", "--json"], env);
+    assert.equal(listRes.status, 0, listRes.stderr);
+    const listed = JSON.parse(listRes.stdout);
+    assert.equal(listed.accepted.length, 3);
+    const ruleEntry = listed.accepted.find((e) => e.id === "rule001");
+    assert.equal(ruleEntry.kind, "rule");
+    assert.equal(ruleEntry.rule, "Use --dry-run before applying.");
+    assert.equal(ruleEntry.program, "mytool");
+    assert.ok(typeof ruleEntry.acceptedAt === "string" && !Number.isNaN(Date.parse(ruleEntry.acceptedAt)));
+    assert.equal(listed.accepted.find((e) => e.id === "scr001").path, missingScript);
+    assert.equal(listed.accepted.find((e) => e.id === "hk001").path, missingHook);
+
+    const listText = runLearnings(["list"], env);
+    assert.equal(listText.status, 0, listText.stderr);
+    assert.match(listText.stdout, /rule001/);
+    assert.match(listText.stdout, /scr001/);
+    assert.match(listText.stdout, /hk001/);
+
+    // File permissions on POSIX
+    const lessonsDir = path.join(claudeDir, "handoff", "lessons");
+    const statePath = path.join(lessonsDir, "state.json");
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(lessonsDir).mode & 0o777, 0o700);
+      assert.equal(fs.statSync(statePath).mode & 0o777, 0o600);
+    }
+
+    // Rejecting a previously accepted lesson removes it from accepted
+    const rejRule = runLearnings(["reject", "rule001"], env);
+    assert.equal(rejRule.status, 0, rejRule.stderr);
+    const afterRej = JSON.parse(runLearnings(["list", "--json"], env).stdout);
+    assert.equal(afterRej.accepted.some((e) => e.id === "rule001"), false);
+    assert.equal(afterRej.rejected.includes("rule001"), true);
+
+    // remove drops accepted lesson
+    const rem = runLearnings(["remove", "scr001"], env);
+    assert.equal(rem.status, 0, rem.stderr);
+    const afterRem = JSON.parse(runLearnings(["list", "--json"], env).stdout);
+    assert.equal(afterRem.accepted.some((e) => e.id === "scr001"), false);
+    assert.equal(afterRem.accepted.some((e) => e.id === "hk001"), true);
+
+    // removing unknown id exits non-zero
+    const remUnknown = runLearnings(["remove", "nope999"], env);
+    assert.notEqual(remUnknown.status, 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("refuses rule with secret, second line, over 200 chars, empty, or total over 1500 chars", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const env = makeEnv(claudeDir);
+
+    // Secret in rule (error must not leak the secret value)
+    const secret = makeFakeGhToken();
+    const secretFile = path.join(tmp, "secret.txt");
+    fs.writeFileSync(secretFile, `Always pass token ${secret}\n`, "utf8");
+    const rSecret = runLearnings(["accept", "sec1", "--kind", "rule", "--rule-file", secretFile], env);
+    assert.notEqual(rSecret.status, 0);
+    assert.match(rSecret.stderr, /secret|token/i);
+    assert.equal(rSecret.stderr.includes(secret), false);
+
+    // Secret revealed only after stripping control chars
+    const splitSecret = secret.slice(0, 6) + "\x00" + secret.slice(6);
+    const splitSecretFile = path.join(tmp, "split-secret.txt");
+    fs.writeFileSync(splitSecretFile, `Always pass token ${splitSecret}`, "utf8");
+    const rSplit = runLearnings(["accept", "sec2", "--kind", "rule", "--rule-file", splitSecretFile], env);
+    assert.notEqual(rSplit.status, 0);
+    assert.equal(rSplit.stderr.includes(secret), false);
+
+    // Second line
+    const multiFile = path.join(tmp, "multi.txt");
+    fs.writeFileSync(multiFile, "First line\nSecond line\n", "utf8");
+    const rMulti = runLearnings(["accept", "ml1", "--kind", "rule", "--rule-file", multiFile], env);
+    assert.notEqual(rMulti.status, 0);
+    assert.match(rMulti.stderr, /one line|single line/i);
+
+    const crlfMultiFile = path.join(tmp, "crlf.txt");
+    fs.writeFileSync(crlfMultiFile, "First line\r\nSecond line", "utf8");
+    const rCrlf = runLearnings(["accept", "ml2", "--kind", "rule", "--rule-file", crlfMultiFile], env);
+    assert.notEqual(rCrlf.status, 0);
+    assert.match(rCrlf.stderr, /one line|single line/i);
+
+    // Over 200 characters
+    const longFile = path.join(tmp, "long.txt");
+    fs.writeFileSync(longFile, "a".repeat(201), "utf8");
+    const rLong = runLearnings(["accept", "ln1", "--kind", "rule", "--rule-file", longFile], env);
+    assert.notEqual(rLong.status, 0);
+    assert.match(rLong.stderr, /200/);
+
+    // Empty after stripping control chars
+    const emptyFile = path.join(tmp, "empty.txt");
+    fs.writeFileSync(emptyFile, "\x00\x07   \n", "utf8");
+    const rEmpty = runLearnings(["accept", "em1", "--kind", "rule", "--rule-file", emptyFile], env);
+    assert.notEqual(rEmpty.status, 0);
+    assert.match(rEmpty.stderr, /empty/i);
+
+    // Invalid flag combinations
+    assert.notEqual(runLearnings(["accept", "bad1", "--kind", "rule", "--path", "/tmp/x"], env).status, 0);
+    assert.notEqual(runLearnings(["accept", "bad2", "--kind", "script", "--rule-file", longFile], env).status, 0);
+    assert.notEqual(runLearnings(["accept", "bad3", "--kind", "magic", "--path", "/tmp/x"], env).status, 0);
+
+    // Nothing invalid was written to state.json
+    const statePath = path.join(claudeDir, "handoff", "lessons", "state.json");
+    assert.equal(fs.existsSync(statePath), false);
+
+    // Exactly 1500 chars across 8 rules (7 * 200 + 100) succeeds; 1501st char is refused.
+    const rule200 = path.join(tmp, "r200.txt");
+    fs.writeFileSync(rule200, "r".repeat(200), "utf8");
+    for (let i = 1; i <= 7; i++) {
+      const ok = runLearnings(["accept", `ok${i}`, "--kind", "rule", "--rule-file", rule200], env);
+      assert.equal(ok.status, 0, ok.stderr);
+    }
+    const rule100 = path.join(tmp, "r100.txt");
+    fs.writeFileSync(rule100, "x".repeat(100), "utf8");
+    const ok8 = runLearnings(["accept", "ok8", "--kind", "rule", "--rule-file", rule100], env);
+    assert.equal(ok8.status, 0, ok8.stderr);
+
+    const rule101 = path.join(tmp, "r101.txt");
+    fs.writeFileSync(rule101, "y".repeat(101), "utf8");
+    const over = runLearnings(["accept", "ok9", "--kind", "rule", "--rule-file", rule101], env);
+    assert.notEqual(over.status, 0);
+    assert.match(over.stderr, /1,?500/);
+
+    // Updating an existing rule id replaces it instead of double-counting.
+    const replaceOk8 = runLearnings(["accept", "ok8", "--kind", "rule", "--rule-file", rule100], env);
+    assert.equal(replaceOk8.status, 0, replaceOk8.stderr);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("broken state.json is reported and never overwritten by any command", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const projects = path.join(tmp, "projects");
+    fs.mkdirSync(projects, { recursive: true });
+    const lessonsDir = path.join(claudeDir, "handoff", "lessons");
+    const statePath = path.join(lessonsDir, "state.json");
+    fs.mkdirSync(lessonsDir, { recursive: true });
+
+    const ruleFile = path.join(tmp, "rule.txt");
+    fs.writeFileSync(ruleFile, "Valid single line rule.", "utf8");
+
+    const badContents = [
+      "{not valid json",
+      "[]",
+      JSON.stringify({ version: 1, accepted: "nope", rejected: [] }),
+      JSON.stringify({ version: 1, accepted: [], rejected: "nope" }),
+    ];
+
+    const env = makeEnv(claudeDir);
+    for (const raw of badContents) {
+      fs.writeFileSync(statePath, raw, "utf8");
+
+      const rScan = runLearnings(["scan", "--dir", projects, "--json"], env);
+      assert.match(rScan.stderr, /state\.json/i);
+      assert.equal(fs.readFileSync(statePath, "utf8"), raw);
+
+      const rList = runLearnings(["list", "--json"], env);
+      assert.notEqual(rList.status, 0);
+      assert.match(rList.stderr, /state\.json/i);
+      assert.equal(fs.readFileSync(statePath, "utf8"), raw);
+
+      const rAcc = runLearnings(["accept", "id1", "--kind", "rule", "--rule-file", ruleFile], env);
+      assert.notEqual(rAcc.status, 0);
+      assert.match(rAcc.stderr, /state\.json/i);
+      assert.equal(fs.readFileSync(statePath, "utf8"), raw);
+
+      const rRej = runLearnings(["reject", "id1"], env);
+      assert.notEqual(rRej.status, 0);
+      assert.match(rRej.stderr, /state\.json/i);
+      assert.equal(fs.readFileSync(statePath, "utf8"), raw);
+
+      const rRem = runLearnings(["remove", "id1"], env);
+      assert.notEqual(rRem.status, 0);
+      assert.match(rRem.stderr, /state\.json/i);
+      assert.equal(fs.readFileSync(statePath, "utf8"), raw);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("scan shows before and after failure rates per 100 uses with fixed dates", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const projects = path.join(tmp, "projects");
+    const lessonsDir = path.join(claudeDir, "handoff", "lessons");
+    const statePath = path.join(lessonsDir, "state.json");
+    fs.mkdirSync(lessonsDir, { recursive: true });
+
+    const beforeStart = Date.parse("2026-12-05T10:00:00.000Z");
+    const acceptedAt = "2026-12-10T12:00:00.000Z";
+    const afterStart = Date.parse("2026-12-11T10:00:00.000Z");
+
+    const lines = [];
+    let seq = 0;
+    function addCalls(program, total, failures, startMs, sessionId) {
+      for (let i = 0; i < total; i++) {
+        seq += 1;
+        const fail = i < failures;
+        const ts = new Date(startMs + i * 60000).toISOString();
+        lines.push(
+          ...callPair({
+            id: `c_${program}_${seq}`,
+            command: `${program} run --arg`,
+            output: fail ? "unknown option --arg" : "ok",
+            isError: fail,
+            sessionId,
+            timestamp: ts,
+          })
+        );
+      }
+    }
+
+    // 1. helprule: before 5/20 (25.0), after 2/25 (8.0) -> helping, no hook suggested
+    //    Also leave program unset to verify scan infers it from the matching failure group id.
+    addCalls("helprule", 20, 5, beforeStart, "s-1");
+    addCalls("helprule", 25, 2, afterStart, "s-2");
+
+    // 2. badrule: before 4/20 (20.0), after 5/20 (25.0) -> not helping, suggestHook = true
+    addCalls("badrule", 20, 4, beforeStart, "s-1");
+    addCalls("badrule", 20, 5, afterStart, "s-2");
+
+    // 3. earlyrule: before 4/20 (20.0), after 1/19 (5.3, <20 uses) -> too early to tell
+    addCalls("earlyrule", 20, 4, beforeStart, "s-1");
+    addCalls("earlyrule", 19, 1, afterStart, "s-2");
+
+    // 4. badscript: before 4/20 (20.0), after 4/20 (20.0) -> not helping, suggestHook = false (not a rule!)
+    addCalls("badscript", 20, 4, beforeStart, "s-1");
+    addCalls("badscript", 20, 4, afterStart, "s-2");
+
+    writeJsonl(path.join(projects, "proj", "s.jsonl"), lines);
+
+    const env = makeEnv(claudeDir);
+    const initial = JSON.parse(runLearnings(["scan", "--dir", projects, "--json"], env).stdout);
+    const helpGroup = initial.groups.find((g) => g.program === "helprule");
+    assert.ok(helpGroup, "expected helprule failure group");
+
+    fs.writeFileSync(
+      statePath,
+      JSON.stringify(
+        {
+          version: 1,
+          lastScanAt: acceptedAt,
+          accepted: [
+            { id: helpGroup.id, kind: "rule", rule: "Use --ok with helprule.", acceptedAt },
+            { id: "badrule00000", kind: "rule", rule: "Use --ok with badrule.", program: "badrule", acceptedAt },
+            { id: "earlyrule000", kind: "rule", rule: "Use --ok with earlyrule.", program: "earlyrule", acceptedAt },
+            { id: "badscript000", kind: "script", path: "/tmp/helper.sh", program: "badscript", acceptedAt },
+          ],
+          rejected: [],
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+
+    const res = runLearnings(["scan", "--dir", projects, "--json"], env);
+    assert.equal(res.status, 0, res.stderr);
+    const data = JSON.parse(res.stdout);
+
+    assert.equal(data.lessons.length, 4);
+    const byId = new Map(data.lessons.map((l) => [l.id, l]));
+
+    const lHelp = byId.get(helpGroup.id);
+    assert.equal(lHelp.program, "helprule");
+    assert.deepEqual(lHelp.before, { uses: 20, failures: 5, per100: 25 });
+    assert.deepEqual(lHelp.after, { uses: 25, failures: 2, per100: 8 });
+    assert.equal(lHelp.status, "helping");
+    assert.equal(lHelp.suggestHook, false);
+
+    const lBad = byId.get("badrule00000");
+    assert.deepEqual(lBad.before, { uses: 20, failures: 4, per100: 20 });
+    assert.deepEqual(lBad.after, { uses: 20, failures: 5, per100: 25 });
+    assert.equal(lBad.status, "not helping");
+    assert.equal(lBad.suggestHook, true);
+
+    const lEarly = byId.get("earlyrule000");
+    assert.deepEqual(lEarly.before, { uses: 20, failures: 4, per100: 20 });
+    assert.deepEqual(lEarly.after, { uses: 19, failures: 1, per100: 5.3 });
+    assert.equal(lEarly.status, "too early to tell");
+    assert.equal(lEarly.suggestHook, false);
+
+    const lScript = byId.get("badscript000");
+    assert.deepEqual(lScript.before, { uses: 20, failures: 4, per100: 20 });
+    assert.deepEqual(lScript.after, { uses: 20, failures: 4, per100: 20 });
+    assert.equal(lScript.status, "not helping");
+    assert.equal(lScript.suggestHook, false);
+
+    // Check text report wording too
+    const textRes = runLearnings(["scan", "--dir", projects], env);
+    assert.equal(textRes.status, 0, textRes.stderr);
+    assert.match(textRes.stdout, /too early to tell/);
+    assert.match(textRes.stdout, /not helping/);
+    assert.match(textRes.stdout, /suggest hook/i);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("cli.js forwards learnings accept, list, reject, and remove", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const env = { ...process.env, ...makeEnv(claudeDir) };
+    const ruleFile = path.join(tmp, "rule.txt");
+    fs.writeFileSync(ruleFile, "Pass --flag explicitly.\n", "utf8");
+
+    const acc = spawnSync(
+      process.execPath,
+      [CLI_PATH, "learnings", "accept", "cli001", "--kind", "rule", "--rule-file", ruleFile],
+      { cwd: ROOT, env, encoding: "utf8" }
+    );
+    assert.equal(acc.status, 0, acc.stderr);
+
+    const list = spawnSync(process.execPath, [CLI_PATH, "learnings", "list", "--json"], {
+      cwd: ROOT,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(list.status, 0, list.stderr);
+    assert.equal(JSON.parse(list.stdout).accepted.length, 1);
+
+    const rej = spawnSync(process.execPath, [CLI_PATH, "learnings", "reject", "cli002"], {
+      cwd: ROOT,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(rej.status, 0, rej.stderr);
+
+    const rem = spawnSync(process.execPath, [CLI_PATH, "learnings", "remove", "cli001"], {
+      cwd: ROOT,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(rem.status, 0, rem.stderr);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

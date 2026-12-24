@@ -8,7 +8,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 
 // Resolve sibling handoff skill script so copied installs (skills/handoff-learnings) work without scripts/.
-const { redactSecrets } = require(path.join(
+const { SECRET_PATTERNS, redactSecrets } = require(path.join(
   __dirname,
   "..",
   "..",
@@ -21,12 +21,17 @@ const DEFAULT_DAYS = 30;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const MAX_EXAMPLE_CHARS = 200;
 const MAX_GROUPS = 20;
+const MAX_RULE_CHARS = 200;
+const MAX_TOTAL_RULES_CHARS = 1500;
+const MAX_ID_CHARS = 64;
+const MIN_AFTER_USES = 20;
 const MIN_FAILURES = 3;
 const MIN_FAILURE_SESSIONS = 2;
 const MIN_SEQ_LEN = 3;
 const MAX_SEQ_LEN = 12;
 const MIN_SEQ_SESSIONS = 3;
 const CANDIDATE_FIX_WINDOW = 3;
+const VALID_KINDS = new Set(["rule", "script", "hook"]);
 
 const SHELL_TOOLS = new Set(["Bash", "PowerShell"]);
 const SEARCH_OR_DIFF_PROGRAMS = new Set(["grep", "rg", "diff", "test"]);
@@ -82,16 +87,27 @@ const TEST_FAILURE_OUTPUT_RE =
 function printHelp() {
   console.log(
     [
-      "Usage: handoff learnings scan [options]",
+      "Usage: handoff learnings <command> [options]",
       "",
-      "Scans local Claude Code transcripts read-only for repeated command failures",
-      "and repeated command sequences. No network calls and no model calls.",
+      "Commands:",
+      "  scan [options]                                  Scan local transcripts read-only",
+      "  accept <id> --kind rule --rule-file <path>      Save an approved one-line rule",
+      "  accept <id> --kind script|hook --path <path>    Record an approved script or hook path",
+      "  reject <id>                                     Hide a group from future scans",
+      "  remove <id>                                     Remove an accepted lesson or rejection",
+      "  list [--json]                                   Show active lessons and rejections",
       "",
-      "Options:",
-      "  --days <N>      Window in days (default: 30)",
-      "  --dir <path>    Override transcript projects folder",
-      "  --json          Print results as JSON",
-      "  -h, --help      Show this help message",
+      "Scan options:",
+      "  --days <N>         Window in days (default: 30)",
+      "  --dir <path>       Override transcript projects folder",
+      "  --json             Print results as JSON",
+      "",
+      "Accept options:",
+      "  --kind <type>      rule, script, or hook",
+      "  --rule-file <path> File containing the one-line rule (max 200 chars)",
+      "  --path <path>      Path of the created script or hook (never created or run)",
+      "  --program <name>   Program name for before/after rate tracking",
+      "  -h, --help         Show this help message",
     ].join("\n")
   );
 }
@@ -103,65 +119,196 @@ function parsePositiveInt(raw) {
   return n;
 }
 
+function hasControlChars(text) {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+  }
+  return false;
+}
+
+function stripControlChars(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x20 && !(code >= 0x7f && code <= 0x9f)) {
+      out += text[i];
+    }
+  }
+  return out;
+}
+
+function validateId(raw) {
+  if (typeof raw !== "string" || raw.length === 0) {
+    return { error: "Missing id. Run with --help for usage." };
+  }
+  if (raw.length > MAX_ID_CHARS || /\s/.test(raw) || hasControlChars(raw)) {
+    return { error: `Invalid id: must be 1-${MAX_ID_CHARS} printable characters with no spaces.` };
+  }
+  return { id: raw };
+}
+
+function readFlagValue(argv, flag, inlineValue, index) {
+  if (inlineValue !== undefined) {
+    if (inlineValue.length === 0) return { error: `Missing value for ${flag}.` };
+    return { value: inlineValue, nextIndex: index };
+  }
+  if (index + 1 >= argv.length) return { error: `Missing value for ${flag}.` };
+  return { value: argv[index + 1], nextIndex: index + 1 };
+}
+
 function parseArgs(argv) {
   if (argv.length === 0 || argv[0] === "-h" || argv[0] === "--help" || argv[0] === "help") {
     return { command: "help", opts: {} };
   }
 
   const command = argv[0];
-  if (command !== "scan") {
-    return { error: `Unknown learnings command: ${command}. Run with --help for usage.` };
-  }
+  if (command === "scan") {
+    const opts = {
+      days: DEFAULT_DAYS,
+      dir: null,
+      json: false,
+    };
 
-  const opts = {
-    days: DEFAULT_DAYS,
-    dir: null,
-    json: false,
-  };
-
-  function readFlagValue(flag, inlineValue, index) {
-    if (inlineValue !== undefined) {
-      if (inlineValue.length === 0) return { error: `Missing value for ${flag}.` };
-      return { value: inlineValue, nextIndex: index };
-    }
-    if (index + 1 >= argv.length) return { error: `Missing value for ${flag}.` };
-    return { value: argv[index + 1], nextIndex: index + 1 };
-  }
-
-  for (let i = 1; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "-h" || arg === "--help") {
-      return { command: "help", opts };
-    }
-    if (arg === "--json") {
-      opts.json = true;
-      continue;
-    }
-
-    const eqIdx = arg.indexOf("=");
-    const flag = eqIdx === -1 ? arg : arg.slice(0, eqIdx);
-    const inlineValue = eqIdx === -1 ? undefined : arg.slice(eqIdx + 1);
-
-    if (flag === "--days") {
-      const res = readFlagValue(flag, inlineValue, i);
-      if (res.error) return { error: res.error };
-      const days = parsePositiveInt(res.value);
-      if (days === null) {
-        return { error: "Invalid value for --days (expected a positive whole number)." };
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i];
+      if (arg === "-h" || arg === "--help") {
+        return { command: "help", opts };
       }
-      opts.days = days;
-      i = res.nextIndex;
-    } else if (flag === "--dir") {
-      const res = readFlagValue(flag, inlineValue, i);
-      if (res.error) return { error: res.error };
-      opts.dir = path.resolve(res.value);
-      i = res.nextIndex;
-    } else {
+      if (arg === "--json") {
+        opts.json = true;
+        continue;
+      }
+
+      const eqIdx = arg.indexOf("=");
+      const flag = eqIdx === -1 ? arg : arg.slice(0, eqIdx);
+      const inlineValue = eqIdx === -1 ? undefined : arg.slice(eqIdx + 1);
+
+      if (flag === "--days") {
+        const res = readFlagValue(argv, flag, inlineValue, i);
+        if (res.error) return { error: res.error };
+        const days = parsePositiveInt(res.value);
+        if (days === null) {
+          return { error: "Invalid value for --days (expected a positive whole number)." };
+        }
+        opts.days = days;
+        i = res.nextIndex;
+      } else if (flag === "--dir") {
+        const res = readFlagValue(argv, flag, inlineValue, i);
+        if (res.error) return { error: res.error };
+        opts.dir = path.resolve(res.value);
+        i = res.nextIndex;
+      } else {
+        return { error: "Unknown option. Run with --help for usage." };
+      }
+    }
+
+    return { command, opts };
+  }
+
+  if (command === "list") {
+    const opts = { json: false };
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i];
+      if (arg === "-h" || arg === "--help") {
+        return { command: "help", opts };
+      }
+      if (arg === "--json") {
+        opts.json = true;
+        continue;
+      }
       return { error: "Unknown option. Run with --help for usage." };
     }
+    return { command, opts };
   }
 
-  return { command, opts };
+  if (command === "reject" || command === "remove") {
+    if (argv[1] === "-h" || argv[1] === "--help") {
+      return { command: "help", opts: {} };
+    }
+    const idRes = validateId(argv[1]);
+    if (idRes.error) return { error: idRes.error };
+    if (argv.length > 2) {
+      if (argv.slice(2).some((a) => a === "-h" || a === "--help")) {
+        return { command: "help", opts: {} };
+      }
+      return { error: "Unknown option. Run with --help for usage." };
+    }
+    return { command, opts: { id: idRes.id } };
+  }
+
+  if (command === "accept") {
+    if (argv[1] === "-h" || argv[1] === "--help") {
+      return { command: "help", opts: {} };
+    }
+    const idRes = validateId(argv[1]);
+    if (idRes.error) return { error: idRes.error };
+
+    const opts = {
+      id: idRes.id,
+      kind: null,
+      ruleFile: null,
+      path: null,
+      program: null,
+    };
+
+    for (let i = 2; i < argv.length; i++) {
+      const arg = argv[i];
+      if (arg === "-h" || arg === "--help") {
+        return { command: "help", opts };
+      }
+      const eqIdx = arg.indexOf("=");
+      const flag = eqIdx === -1 ? arg : arg.slice(0, eqIdx);
+      const inlineValue = eqIdx === -1 ? undefined : arg.slice(eqIdx + 1);
+
+      if (flag === "--kind") {
+        const res = readFlagValue(argv, flag, inlineValue, i);
+        if (res.error) return { error: res.error };
+        opts.kind = res.value;
+        i = res.nextIndex;
+      } else if (flag === "--rule-file") {
+        const res = readFlagValue(argv, flag, inlineValue, i);
+        if (res.error) return { error: res.error };
+        opts.ruleFile = path.resolve(res.value);
+        i = res.nextIndex;
+      } else if (flag === "--path") {
+        const res = readFlagValue(argv, flag, inlineValue, i);
+        if (res.error) return { error: res.error };
+        opts.path = res.value;
+        i = res.nextIndex;
+      } else if (flag === "--program") {
+        const res = readFlagValue(argv, flag, inlineValue, i);
+        if (res.error) return { error: res.error };
+        opts.program = res.value;
+        i = res.nextIndex;
+      } else {
+        return { error: "Unknown option. Run with --help for usage." };
+      }
+    }
+
+    if (!opts.kind || !VALID_KINDS.has(opts.kind)) {
+      return { error: "Invalid or missing --kind (expected rule, script, or hook)." };
+    }
+    if (opts.kind === "rule") {
+      if (!opts.ruleFile) {
+        return { error: "Missing --rule-file for --kind rule." };
+      }
+      if (opts.path !== null) {
+        return { error: "Do not pass --path with --kind rule; use --rule-file." };
+      }
+    } else {
+      if (opts.path === null) {
+        return { error: `Missing --path for --kind ${opts.kind}.` };
+      }
+      if (opts.ruleFile !== null) {
+        return { error: `Do not pass --rule-file with --kind ${opts.kind}; use --path.` };
+      }
+    }
+
+    return { command, opts };
+  }
+
+  return { error: `Unknown learnings command: ${command}. Run with --help for usage.` };
 }
 
 function resolveConfigBase(env = process.env) {
@@ -788,34 +935,80 @@ function findRepeatedSequences(sessions) {
   });
 }
 
-function updateStateLastScan(env, nowIso) {
-  const lessonsDir = resolveLessonsDir(env);
-  const statePath = path.join(lessonsDir, "state.json");
-  let state = {
+function createEmptyState() {
+  return {
     version: 1,
-    lastScanAt: nowIso,
+    lastScanAt: null,
     accepted: [],
     rejected: [],
   };
+}
 
-  if (fs.existsSync(statePath)) {
-    let raw;
-    try {
-      raw = fs.readFileSync(statePath, "utf8");
-    } catch {
-      return { warning: `Could not read ${statePath}; leaving it unchanged.` };
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return { warning: `Invalid JSON in ${statePath}; leaving it unchanged.` };
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { warning: `Invalid format in ${statePath}; leaving it unchanged.` };
-    }
-    state = { ...parsed, lastScanAt: nowIso };
+function readStateFile(env) {
+  const lessonsDir = resolveLessonsDir(env);
+  const statePath = path.join(lessonsDir, "state.json");
+  if (!fs.existsSync(statePath)) {
+    return { exists: false, statePath, state: createEmptyState() };
   }
+
+  let raw;
+  try {
+    raw = fs.readFileSync(statePath, "utf8");
+  } catch {
+    return {
+      exists: true,
+      statePath,
+      error: `Could not read ${statePath}; leaving it unchanged.`,
+    };
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      exists: true,
+      statePath,
+      error: `Invalid JSON in ${statePath}; leaving it unchanged.`,
+    };
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {
+      exists: true,
+      statePath,
+      error: `Invalid format in ${statePath}; leaving it unchanged.`,
+    };
+  }
+  if (parsed.accepted !== undefined && !Array.isArray(parsed.accepted)) {
+    return {
+      exists: true,
+      statePath,
+      error: `Invalid format in ${statePath} (accepted must be an array); leaving it unchanged.`,
+    };
+  }
+  if (parsed.rejected !== undefined && !Array.isArray(parsed.rejected)) {
+    return {
+      exists: true,
+      statePath,
+      error: `Invalid format in ${statePath} (rejected must be an array); leaving it unchanged.`,
+    };
+  }
+
+  return {
+    exists: true,
+    statePath,
+    state: {
+      ...parsed,
+      accepted: parsed.accepted ? parsed.accepted.slice() : [],
+      rejected: parsed.rejected ? parsed.rejected.slice() : [],
+    },
+  };
+}
+
+function writeStateFile(env, state) {
+  const lessonsDir = resolveLessonsDir(env);
+  const statePath = path.join(lessonsDir, "state.json");
 
   fs.mkdirSync(lessonsDir, { recursive: true, mode: 0o700 });
   try {
@@ -835,10 +1028,350 @@ function updateStateLastScan(env, nowIso) {
     try {
       if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
     } catch {}
-    return { warning: `Could not write ${statePath}: ${err.message}` };
+    return { error: `Could not write ${statePath}: ${err.message}` };
   }
 
   return { statePath };
+}
+
+function updateStateLastScan(env, nowIso) {
+  const loaded = readStateFile(env);
+  if (loaded.error) {
+    return { warning: loaded.error };
+  }
+  const state = { ...loaded.state, lastScanAt: nowIso };
+  const written = writeStateFile(env, state);
+  if (written.error) {
+    return { warning: written.error };
+  }
+  return { statePath: written.statePath };
+}
+
+function findSecretReason(text) {
+  if (typeof text !== "string" || text.length === 0) return null;
+  for (const rule of SECRET_PATTERNS) {
+    if (rule.re.test(text)) {
+      return rule.reason;
+    }
+  }
+  return null;
+}
+
+function validateRuleText(raw) {
+  if (typeof raw !== "string") {
+    return { error: "Rule text must be a string." };
+  }
+  const rawSecret = findSecretReason(raw);
+  if (rawSecret) {
+    return { error: `Rule refused: ${rawSecret}.` };
+  }
+  const withoutTrailingEol = raw.replace(/\r?\n$/, "");
+  if (/[\r\n]/.test(withoutTrailingEol)) {
+    return { error: "Rule must be a single line." };
+  }
+  const cleaned = stripControlChars(withoutTrailingEol).trim();
+  if (cleaned.length === 0) {
+    return { error: "Rule text cannot be empty." };
+  }
+  const cleanedSecret = findSecretReason(cleaned);
+  if (cleanedSecret) {
+    return { error: `Rule refused: ${cleanedSecret}.` };
+  }
+  if (cleaned.length > MAX_RULE_CHARS) {
+    return { error: `Rule exceeds ${MAX_RULE_CHARS} characters (${cleaned.length}).` };
+  }
+  return { rule: cleaned };
+}
+
+function validateDecisionPath(raw) {
+  if (typeof raw !== "string") {
+    return { error: "Path must be a string." };
+  }
+  if (hasControlChars(raw)) {
+    return { error: "Path must be a single line with no control characters." };
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return { error: "Path cannot be empty." };
+  }
+  const secret = findSecretReason(trimmed);
+  if (secret) {
+    return { error: `Path refused: ${secret}.` };
+  }
+  return { path: trimmed };
+}
+
+function validateProgramName(raw) {
+  if (typeof raw !== "string") {
+    return { error: "Program name must be a string." };
+  }
+  if (/[\r\n]/.test(raw)) {
+    return { error: "Program name must be a single line." };
+  }
+  const cleaned = stripControlChars(raw).trim().toLowerCase();
+  if (cleaned.length === 0) {
+    return { error: "Program name cannot be empty." };
+  }
+  return { program: cleaned };
+}
+
+function acceptLesson(opts, env = process.env, nowIso = new Date().toISOString()) {
+  let program = null;
+  if (opts.program !== null && opts.program !== undefined) {
+    const pRes = validateProgramName(opts.program);
+    if (pRes.error) return { error: pRes.error };
+    program = pRes.program;
+  }
+
+  let entryFields;
+  if (opts.kind === "rule") {
+    let stat;
+    try {
+      stat = fs.statSync(opts.ruleFile);
+    } catch {
+      return { error: `Could not read rule file: ${opts.ruleFile}` };
+    }
+    if (!stat.isFile()) {
+      return { error: `Rule file is not a regular file: ${opts.ruleFile}` };
+    }
+    let raw;
+    try {
+      raw = fs.readFileSync(opts.ruleFile, "utf8");
+    } catch {
+      return { error: `Could not read rule file: ${opts.ruleFile}` };
+    }
+    const ruleRes = validateRuleText(raw);
+    if (ruleRes.error) return { error: ruleRes.error };
+    entryFields = { kind: "rule", rule: ruleRes.rule };
+  } else {
+    const pathRes = validateDecisionPath(opts.path);
+    if (pathRes.error) return { error: pathRes.error };
+    entryFields = { kind: opts.kind, path: pathRes.path };
+  }
+
+  const loaded = readStateFile(env);
+  if (loaded.error) return { error: loaded.error };
+
+  const state = loaded.state;
+  const existing = state.accepted.find((item) => item && item.id === opts.id);
+
+  if (entryFields.kind === "rule") {
+    const existingChars = state.accepted
+      .filter((item) => item && item.kind === "rule" && item.id !== opts.id && typeof item.rule === "string")
+      .reduce((sum, item) => sum + item.rule.length, 0);
+    const total = existingChars + entryFields.rule.length;
+    if (total > MAX_TOTAL_RULES_CHARS) {
+      return {
+        error: `Active rules would exceed ${MAX_TOTAL_RULES_CHARS} characters (${total}).`,
+      };
+    }
+  }
+
+  const entry = {
+    id: opts.id,
+    ...entryFields,
+    acceptedAt: nowIso,
+    program: program || (existing && typeof existing.program === "string" ? existing.program : null),
+  };
+
+  state.accepted = state.accepted.filter((item) => !(item && item.id === opts.id));
+  state.accepted.push(entry);
+  state.rejected = state.rejected.filter((item) => item !== opts.id);
+
+  const written = writeStateFile(env, state);
+  if (written.error) return { error: written.error };
+  return { entry, statePath: written.statePath };
+}
+
+function rejectGroup(id, env = process.env) {
+  const loaded = readStateFile(env);
+  if (loaded.error) return { error: loaded.error };
+
+  const state = loaded.state;
+  state.accepted = state.accepted.filter((item) => !(item && item.id === id));
+  if (!state.rejected.includes(id)) {
+    state.rejected.push(id);
+  }
+
+  const written = writeStateFile(env, state);
+  if (written.error) return { error: written.error };
+  return { id, statePath: written.statePath };
+}
+
+function removeDecision(id, env = process.env) {
+  const loaded = readStateFile(env);
+  if (loaded.error) return { error: loaded.error };
+  if (!loaded.exists) {
+    return { error: `No accepted lesson or rejection found for ${id}.` };
+  }
+
+  const state = loaded.state;
+  const beforeAccepted = state.accepted.length;
+  const beforeRejected = state.rejected.length;
+  state.accepted = state.accepted.filter((item) => !(item && item.id === id));
+  state.rejected = state.rejected.filter((item) => item !== id);
+
+  if (state.accepted.length === beforeAccepted && state.rejected.length === beforeRejected) {
+    return { error: `No accepted lesson or rejection found for ${id}.` };
+  }
+
+  const written = writeStateFile(env, state);
+  if (written.error) return { error: written.error };
+  return {
+    id,
+    removedAccepted: beforeAccepted - state.accepted.length,
+    removedRejected: beforeRejected - state.rejected.length,
+    statePath: written.statePath,
+  };
+}
+
+function listDecisions(env = process.env) {
+  const loaded = readStateFile(env);
+  if (loaded.error) return { error: loaded.error };
+  return {
+    lastScanAt: loaded.state.lastScanAt || null,
+    accepted: loaded.state.accepted,
+    rejected: loaded.state.rejected,
+  };
+}
+
+function formatListText(data) {
+  const lines = [];
+  if (data.accepted.length === 0 && data.rejected.length === 0) {
+    return "No accepted lessons or rejections yet.";
+  }
+
+  if (data.accepted.length > 0) {
+    lines.push("Accepted lessons:");
+    for (const item of data.accepted) {
+      if (!item || typeof item !== "object") continue;
+      const date = typeof item.acceptedAt === "string" ? item.acceptedAt.slice(0, 10) : "unknown date";
+      const prog = item.program ? ` (${item.program})` : "";
+      const detail = item.kind === "rule" ? item.rule : item.path;
+      lines.push(`- [${item.id}] ${item.kind}${prog} (${date}): ${detail}`);
+    }
+  }
+
+  if (data.rejected.length > 0) {
+    if (lines.length > 0) lines.push("");
+    lines.push("Rejected groups:");
+    for (const id of data.rejected) {
+      lines.push(`- [${id}]`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+function roundRate(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function computeProgramLookup(sessions) {
+  const lookup = new Map();
+  for (const session of sessions) {
+    for (const call of session.calls) {
+      if (!call.hasResult || !call.isError) continue;
+      const output = call.output || "";
+      if (isUserDeclinedOrInterrupted(output)) continue;
+      const blocked = isBlockedError(output);
+      if (!blocked && isExpectedFailure(call.program, call.command, output)) continue;
+      const kind = blocked ? "blocked" : classifyErrorKind(output);
+      const id = shortHash(`${call.program}\0${kind}\0${call.shape}`);
+      if (!lookup.has(id)) {
+        lookup.set(id, call.program);
+      }
+    }
+  }
+  return lookup;
+}
+
+function computeLessonStats(sessions, accepted) {
+  if (!Array.isArray(accepted) || accepted.length === 0) return [];
+
+  const needsLookup = accepted.some((item) => item && !item.program);
+  const programById = needsLookup ? computeProgramLookup(sessions) : new Map();
+
+  const resolved = accepted
+    .filter((item) => item && typeof item === "object" && typeof item.id === "string")
+    .map((item) => ({
+      item,
+      program:
+        typeof item.program === "string" && item.program.trim()
+          ? item.program.trim().toLowerCase()
+          : programById.get(item.id) || null,
+      acceptedAtMs: parseTimestampMs(item.acceptedAt),
+    }));
+
+  const targetPrograms = new Set();
+  for (const r of resolved) {
+    if (r.program && r.acceptedAtMs !== null) {
+      targetPrograms.add(r.program);
+    }
+  }
+
+  const callsByProgram = new Map();
+  for (const program of targetPrograms) {
+    callsByProgram.set(program, []);
+  }
+
+  if (targetPrograms.size > 0) {
+    for (const session of sessions) {
+      for (const call of session.calls) {
+        if (!targetPrograms.has(call.program)) continue;
+        if (!call.hasResult) continue;
+        const output = call.output || "";
+        if (isUserDeclinedOrInterrupted(output)) continue;
+        const blocked = isBlockedError(output);
+        const isFailure =
+          call.isError && (blocked || !isExpectedFailure(call.program, call.command, output));
+        callsByProgram.get(call.program).push({
+          timestampMs: call.timestampMs,
+          isFailure,
+        });
+      }
+    }
+  }
+
+  return resolved.map(({ item, program, acceptedAtMs }) => {
+    const before = { uses: 0, failures: 0, per100: null };
+    const after = { uses: 0, failures: 0, per100: null };
+
+    if (program && acceptedAtMs !== null) {
+      const list = callsByProgram.get(program) || [];
+      for (const entry of list) {
+        const bucket = entry.timestampMs < acceptedAtMs ? before : after;
+        bucket.uses += 1;
+        if (entry.isFailure) bucket.failures += 1;
+      }
+      if (before.uses > 0) before.per100 = roundRate((before.failures / before.uses) * 100);
+      if (after.uses > 0) after.per100 = roundRate((after.failures / after.uses) * 100);
+    }
+
+    let status;
+    let suggestHook = false;
+    if (!program || acceptedAtMs === null || after.uses < MIN_AFTER_USES || before.uses === 0) {
+      status = "too early to tell";
+    } else if (after.failures * before.uses < before.failures * after.uses) {
+      status = "helping";
+    } else {
+      status = "not helping";
+      if (item.kind === "rule") {
+        suggestHook = true;
+      }
+    }
+
+    return {
+      id: item.id,
+      kind: item.kind,
+      program,
+      acceptedAt: item.acceptedAt || null,
+      before,
+      after,
+      status,
+      suggestHook,
+    };
+  });
 }
 
 async function scanLearnings(opts = {}, env = process.env) {
@@ -847,22 +1380,36 @@ async function scanLearnings(opts = {}, env = process.env) {
   const cutoffMs = nowMs - days * MS_PER_DAY;
   const rootDir = resolveProjectsDir(opts, env);
 
+  const loaded = readStateFile(env);
+  const state = loaded.error ? createEmptyState() : loaded.state;
+  const stateWarning = loaded.error || null;
+  const rejectedSet = new Set(
+    state.rejected.filter((item) => typeof item === "string" && item.length > 0)
+  );
+
   const emptyResult = {
     windowDays: days,
     scannedFiles: 0,
     scannedCalls: 0,
     groups: [],
     sequences: [],
+    lessons: [],
   };
 
   let rootStat;
   try {
     rootStat = fs.statSync(rootDir);
   } catch {
-    return { ...emptyResult, message: "No transcript folder found." };
+    return {
+      result: { ...emptyResult, message: "No transcript folder found." },
+      stateWarning,
+    };
   }
   if (!rootStat.isDirectory()) {
-    return { ...emptyResult, message: "No transcript folder found." };
+    return {
+      result: { ...emptyResult, message: "No transcript folder found." },
+      stateWarning,
+    };
   }
 
   const files = findTranscriptFiles(rootDir, cutoffMs);
@@ -877,8 +1424,8 @@ async function scanLearnings(opts = {}, env = process.env) {
   let scannedCalls = 0;
   for (const s of sessions) scannedCalls += s.calls.length;
 
-  const failureGroups = findFailureGroups(sessions);
-  const sequenceGroups = findRepeatedSequences(sessions);
+  const failureGroups = findFailureGroups(sessions).filter((g) => !rejectedSet.has(g.id));
+  const sequenceGroups = findRepeatedSequences(sessions).filter((s) => !rejectedSet.has(s.id));
 
   const combined = failureGroups.concat(sequenceGroups);
   combined.sort(
@@ -892,6 +1439,7 @@ async function scanLearnings(opts = {}, env = process.env) {
 
   const groups = capped.filter((item) => item.type === "failure");
   const sequences = capped.filter((item) => item.type === "sequence");
+  const lessons = computeLessonStats(sessions, state.accepted);
 
   const result = {
     windowDays: days,
@@ -899,11 +1447,17 @@ async function scanLearnings(opts = {}, env = process.env) {
     scannedCalls,
     groups,
     sequences,
+    lessons,
   };
   if (groups.length === 0 && sequences.length === 0) {
     result.message = "No repeated command failures or sequences found.";
   }
-  return result;
+  return { result, stateWarning };
+}
+
+function formatRate(bucket) {
+  if (bucket.per100 === null) return "n/a";
+  return bucket.per100.toFixed(1);
 }
 
 function formatTextReport(data) {
@@ -912,7 +1466,10 @@ function formatTextReport(data) {
     `Scanned ${data.scannedFiles} file(s), ${data.scannedCalls} shell command(s).`,
   ];
 
-  if (data.groups.length === 0 && data.sequences.length === 0) {
+  const hasGroups = data.groups.length > 0 || data.sequences.length > 0;
+  const hasLessons = Array.isArray(data.lessons) && data.lessons.length > 0;
+
+  if (!hasGroups && !hasLessons) {
     lines.push("", data.message || "No repeated command failures or sequences found.");
     return lines.join("\n");
   }
@@ -940,6 +1497,17 @@ function formatTextReport(data) {
     }
   }
 
+  if (hasLessons) {
+    lines.push("", "Accepted lessons:");
+    for (const l of data.lessons) {
+      const prog = l.program ? ` (${l.program})` : "";
+      const hookNote = l.suggestHook ? " (suggest hook)" : "";
+      lines.push(
+        `- [${l.id}] ${l.kind}${prog}: ${formatRate(l.before)} -> ${formatRate(l.after)} failures/100 uses (${l.before.uses} before, ${l.after.uses} after) - ${l.status}${hookNote}`
+      );
+    }
+  }
+
   return lines.join("\n");
 }
 
@@ -954,10 +1522,58 @@ async function main() {
     process.exit(0);
   }
 
-  const data = await scanLearnings(parsed.opts, process.env);
-  const stateRes = updateStateLastScan(process.env, new Date().toISOString());
-  if (stateRes.warning) {
-    console.error(stateRes.warning);
+  if (parsed.command === "accept") {
+    const res = acceptLesson(parsed.opts, process.env, new Date().toISOString());
+    if (res.error) {
+      console.error(res.error);
+      process.exit(1);
+    }
+    console.log(`Accepted ${res.entry.kind} for ${res.entry.id}.`);
+    return;
+  }
+
+  if (parsed.command === "reject") {
+    const res = rejectGroup(parsed.opts.id, process.env);
+    if (res.error) {
+      console.error(res.error);
+      process.exit(1);
+    }
+    console.log(`Rejected ${res.id}. It will be left out of future scans.`);
+    return;
+  }
+
+  if (parsed.command === "remove") {
+    const res = removeDecision(parsed.opts.id, process.env);
+    if (res.error) {
+      console.error(res.error);
+      process.exit(1);
+    }
+    console.log(`Removed decision for ${res.id}.`);
+    return;
+  }
+
+  if (parsed.command === "list") {
+    const res = listDecisions(process.env);
+    if (res.error) {
+      console.error(res.error);
+      process.exit(1);
+    }
+    if (parsed.opts.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(formatListText(res));
+    }
+    return;
+  }
+
+  const { result: data, stateWarning } = await scanLearnings(parsed.opts, process.env);
+  if (stateWarning) {
+    console.error(stateWarning);
+  } else {
+    const stateRes = updateStateLastScan(process.env, new Date().toISOString());
+    if (stateRes.warning) {
+      console.error(stateRes.warning);
+    }
   }
 
   if (parsed.opts.json) {
@@ -969,7 +1585,7 @@ async function main() {
 
 if (require.main === module) {
   main().catch(() => {
-    console.error("Failed to scan transcripts for learnings.");
+    console.error("Failed to run learnings command.");
     process.exit(1);
   });
 }
@@ -978,18 +1594,30 @@ module.exports = {
   DEFAULT_DAYS,
   MAX_EXAMPLE_CHARS,
   MAX_GROUPS,
+  MAX_RULE_CHARS,
+  MAX_TOTAL_RULES_CHARS,
+  MIN_AFTER_USES,
+  acceptLesson,
   classifyErrorKind,
+  computeLessonStats,
   extractProgram,
+  formatListText,
   formatTextReport,
   isBlockedError,
   isExpectedFailure,
   isTrivialShape,
   isUserDeclinedOrInterrupted,
+  listDecisions,
   normalizeCommandShape,
   parseArgs,
+  readStateFile,
   redactAndTruncate,
+  rejectGroup,
+  removeDecision,
   resolveLessonsDir,
   resolveProjectsDir,
   scanLearnings,
   updateStateLastScan,
+  validateRuleText,
+  writeStateFile,
 };
