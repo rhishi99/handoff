@@ -48,6 +48,8 @@ test("defaults when no config file or obsidian-memory exists", () => {
     assert.equal(cfg.enabled, true);
     assert.equal(cfg.resume, true);
     assert.equal(cfg.autoSave, true);
+    assert.equal(cfg.learnings, false);
+    assert.equal(cfg.learningsEveryDays, 7);
     assert.equal(cfg.layout, "default");
     assert.equal(cfg.handoffDir, ".handoff");
     assert.equal(cfg.handoffAbsDir, path.resolve(dir, ".handoff"));
@@ -223,6 +225,121 @@ test("resolveCurrentPointer handles default and obsidian layouts", () => {
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("resolveCurrentPointer picks newest obsidian note with optional single lowercase suffix", () => {
+  const cfgDir = makeTmp();
+  const makeObsidianLogs = (files) => {
+    const obsDir = makeTmp();
+    const logs = path.join(obsDir, "obsidian-memory", "logs");
+    fs.mkdirSync(logs, { recursive: true });
+    for (const { name, content = "## Current\nnext", mtime } of files) {
+      const full = path.join(logs, name);
+      fs.writeFileSync(full, content, "utf8");
+      if (mtime) fs.utimesSync(full, mtime, mtime);
+    }
+    const obsCfg = loadConfig({ cwd: obsDir, env: makeEnv(cfgDir) });
+    return { obsDir, ptr: resolveCurrentPointer(obsCfg) };
+  };
+
+  try {
+    // 1. Suffix newer on the same date
+    {
+      const t1 = new Date("2026-12-24T09:00:00.000Z");
+      const t2 = new Date("2026-12-24T11:00:00.000Z");
+      const t3 = new Date("2026-12-24T14:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-24.md", mtime: t1 },
+        { name: "handoff-2026-12-24b.md", mtime: t2 },
+        { name: "handoff-2026-12-24e.md", mtime: t3 },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24e.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+    }
+
+    // 2. Plain note edited later than the suffix on the same date
+    {
+      const earlier = new Date("2026-12-24T10:00:00.000Z");
+      const later = new Date("2026-12-24T15:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-24b.md", mtime: earlier },
+        { name: "handoff-2026-12-24.md", mtime: later },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+    }
+
+    // 3. Older date with newer modification time still loses to latest date
+    {
+      const olderFileTime = new Date("2026-12-24T08:00:00.000Z");
+      const newerFileTime = new Date("2026-12-24T18:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-23e.md", mtime: newerFileTime },
+        { name: "handoff-2026-12-24.md", mtime: olderFileTime },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+    }
+
+    // 4. Names with other text or invalid suffixes stay ignored
+    {
+      const tOld = new Date("2026-12-24T08:00:00.000Z");
+      const tNew = new Date("2026-12-25T18:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-24b.md", mtime: tOld },
+        { name: "handoff-topic-2026-12-24.md", mtime: tNew },
+        { name: "handoff-2026-12-25B.md", mtime: tNew },
+        { name: "handoff-2026-12-25ab.md", mtime: tNew },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24b.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+
+      const onlyInvalid = makeObsidianLogs([
+        { name: "handoff-topic-2026-12-24.md", mtime: tNew },
+        { name: "handoff-2026-12-24B.md", mtime: tNew },
+        { name: "handoff-2026-12-24ab.md", mtime: tNew },
+      ]);
+      try {
+        assert.equal(onlyInvalid.ptr.exists, false);
+      } finally {
+        fs.rmSync(onlyInvalid.obsDir, { recursive: true, force: true });
+      }
+    }
+
+    // 5. Equal modification times on the same date pick the later letter
+    {
+      const sameTime = new Date("2026-12-24T12:00:00.000Z");
+      const { obsDir, ptr } = makeObsidianLogs([
+        { name: "handoff-2026-12-24.md", mtime: sameTime },
+        { name: "handoff-2026-12-24b.md", mtime: sameTime },
+        { name: "handoff-2026-12-24e.md", mtime: sameTime },
+      ]);
+      try {
+        assert.equal(ptr.exists, true);
+        assert.equal(ptr.displayPath, "obsidian-memory/logs/handoff-2026-12-24e.md");
+      } finally {
+        fs.rmSync(obsDir, { recursive: true, force: true });
+      }
+    }
+  } finally {
     fs.rmSync(cfgDir, { recursive: true, force: true });
   }
 });
@@ -475,6 +592,8 @@ test("wrong type for every config key falls back to that key's default only", ()
     ["enabled", "true", true],
     ["resume", 1, true],
     ["autoSave", "false", true],
+    ["learnings", "true", false],
+    ["learningsEveryDays", 91, 7],
     ["layout", 42, "default"],
     ["handoffDir", 123, ".handoff"],
     ["mode", true, "block"],
@@ -767,4 +886,126 @@ test("templatePath replaces the log template and missing files fall back to defa
     fs.rmSync(cfgDir, { recursive: true, force: true });
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
+});
+
+test("learnings and learningsEveryDays are user-only and enforce 1..90 range", () => {
+  const proj = makeTmp();
+  const cfgDir = makeTmp();
+  try {
+    // Project config cannot set learnings or learningsEveryDays
+    writeJson(path.join(proj, ".handoff", "config.json"), {
+      learnings: true,
+      learningsEveryDays: 14,
+    });
+    const projOnly = loadConfig({ cwd: proj, env: makeEnv(cfgDir) });
+    assert.equal(projOnly.learnings, false);
+    assert.equal(projOnly.learningsEveryDays, 7);
+
+    // User config IS honored
+    writeJson(path.join(cfgDir, "handoff", "config.json"), {
+      learnings: true,
+      learningsEveryDays: 1,
+    });
+    const withUser = loadConfig({ cwd: proj, env: makeEnv(cfgDir) });
+    assert.equal(withUser.learnings, true);
+    assert.equal(withUser.learningsEveryDays, 1);
+
+    // Out-of-range values fall back to the next valid source (or default)
+    const badRangeEnv = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, {
+        HANDOFF_LEARNINGS_EVERY_DAYS: "0",
+        CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS: "91",
+      }),
+    });
+    assert.equal(badRangeEnv.learningsEveryDays, 1);
+
+    const emptyCfgDir = makeTmp();
+    try {
+      for (const bad of [0, -5, 91, 7.5, "7", true, null]) {
+        writeJson(path.join(emptyCfgDir, "handoff", "config.json"), { learningsEveryDays: bad });
+        const cfg = loadConfig({ cwd: proj, env: makeEnv(emptyCfgDir) });
+        assert.equal(cfg.learningsEveryDays, 7, `invalid value ${JSON.stringify(bad)} must default to 7`);
+      }
+      for (const good of [1, 7, 90]) {
+        writeJson(path.join(emptyCfgDir, "handoff", "config.json"), { learningsEveryDays: good });
+        const cfg = loadConfig({ cwd: proj, env: makeEnv(emptyCfgDir) });
+        assert.equal(cfg.learningsEveryDays, good);
+      }
+    } finally {
+      fs.rmSync(emptyCfgDir, { recursive: true, force: true });
+    }
+
+    // Plugin options and env vars work
+    const fromPlugin = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, {
+        CLAUDE_PLUGIN_OPTION_LEARNINGS: "false",
+        CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS: "90",
+      }),
+    });
+    assert.equal(fromPlugin.learnings, false);
+    assert.equal(fromPlugin.learningsEveryDays, 90);
+
+    const fromEnv = loadConfig({
+      cwd: proj,
+      env: makeEnv(cfgDir, {
+        CLAUDE_PLUGIN_OPTION_LEARNINGS: "false",
+        CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS: "90",
+        HANDOFF_LEARNINGS: "true",
+        HANDOFF_LEARNINGS_EVERY_DAYS: "14",
+      }),
+    });
+    assert.equal(fromEnv.learnings, true);
+    assert.equal(fromEnv.learningsEveryDays, 14);
+  } finally {
+    fs.rmSync(proj, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("plugin.json userConfig matches every non-exempt pluginOption in CONFIG_KEYS", () => {
+  const pluginPath = path.resolve(__dirname, "..", ".claude-plugin", "plugin.json");
+  const plugin = JSON.parse(fs.readFileSync(pluginPath, "utf8"));
+  const userConfig = plugin.userConfig || {};
+
+  // Already omitted from the interactive plugin prompt on purpose.
+  const intentionallyOmitted = new Set([
+    "extraShell",
+    "gate.allowTools",
+    "gate.exemptSubagents",
+    "messages.warn",
+    "messages.wrap",
+    "messages.block",
+    "messages.resume",
+    "templatePath",
+  ]);
+
+  const prefix = "CLAUDE_PLUGIN_OPTION_";
+  for (const def of CONFIG_KEYS) {
+    assert.ok(
+      typeof def.pluginOption === "string" && def.pluginOption.startsWith(prefix),
+      `${def.key} pluginOption must start with ${prefix}`
+    );
+    const userConfigKey = def.pluginOption.slice(prefix.length).toLowerCase();
+    if (intentionallyOmitted.has(def.key)) {
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(userConfig, userConfigKey),
+        false,
+        `${def.key} is listed as omitted but exists in plugin.json userConfig`
+      );
+      continue;
+    }
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(userConfig, userConfigKey),
+      `missing userConfig.${userConfigKey} in .claude-plugin/plugin.json for ${def.key}`
+    );
+  }
+
+  assert.equal(userConfig.learnings.type, "boolean");
+  assert.equal(userConfig.learnings.default, false);
+  assert.equal(userConfig.learnings.required, false);
+  assert.equal(userConfig.learnings_every_days.type, "number");
+  assert.equal(userConfig.learnings_every_days.default, 7);
+  assert.equal(userConfig.learnings_every_days.required, false);
 });

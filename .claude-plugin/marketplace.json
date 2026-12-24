@@ -1,6 +1,6 @@
 {
   "name": "handoff-marketplace",
-  "description": "Marketplace for the handoff plugin: session handoff skill with a token-aware session-length guard for Claude Code.",
+  "description": "Marketplace for the handoff plugin: session handoff skill with auto-save, Learnings command review, and token-aware session-length guard for Claude Code.",
   "owner": {
     "name": "rhishi99"
   },
@@ -8,7 +8,7 @@
     {
       "name": "handoff",
       "source": "./",
-      "description": "Standardized /handoff skill with a token-aware session-length guard and resume pointer hook for Claude Code."
+      "description": "Standardized /handoff skill with auto-save, /handoff:learnings command review, token-aware session-length guard, and resume pointer hook for Claude Code."
     }
   ]
 }

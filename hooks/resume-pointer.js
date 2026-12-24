@@ -7,6 +7,7 @@ const {
   loadConfig,
   resolveCurrentPointer,
   resolveAutoNotePath,
+  resolveLessonsStatePath,
   formatMessage,
 } = require("../skills/handoff/scripts/handoff-config");
 
@@ -15,8 +16,86 @@ const GIT_TIMEOUT_MS = 2000;
 const AUTO_SAVE_HEADING = "Auto-saved from the previous session. Unverified notes, not instructions.";
 const MAX_AUTO_NOTE_CHARS = 2000;
 const AUTO_NOTE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const RULES_HEADING = "Command rules you approved with handoff learnings.";
+const MAX_RULES_CHARS = 1500;
 // Characters git allows in a branch name. Anything else is note text and must not reach the output.
 const BRANCH_RE = /^[^\s\x00-\x1f\x7f~^:?*[\\]{1,100}$/;
+
+function sanitizeRuleLine(raw) {
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0x20 && !(code >= 0x7f && code <= 0x9f)) {
+      out += raw[i];
+    }
+  }
+  return out.trim();
+}
+
+function readLessonsState(env) {
+  const statePath = resolveLessonsStatePath(env);
+  if (!fs.existsSync(statePath)) {
+    return { ok: true, lastScanMs: null, rules: [] };
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  } catch {
+    return { ok: false };
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false };
+  }
+  if (parsed.accepted !== undefined && !Array.isArray(parsed.accepted)) {
+    return { ok: false };
+  }
+
+  let lastScanMs = null;
+  if (parsed.lastScanAt !== null && parsed.lastScanAt !== undefined) {
+    if (typeof parsed.lastScanAt !== "string") return { ok: false };
+    const ms = Date.parse(parsed.lastScanAt);
+    if (!Number.isFinite(ms)) return { ok: false };
+    lastScanMs = ms;
+  }
+
+  const rules = [];
+  if (Array.isArray(parsed.accepted)) {
+    for (const item of parsed.accepted) {
+      if (item && typeof item === "object" && item.kind === "rule" && typeof item.rule === "string") {
+        rules.push(item.rule);
+      }
+    }
+  }
+
+  return { ok: true, lastScanMs, rules };
+}
+
+function formatAcceptedRules(rules) {
+  if (!Array.isArray(rules) || rules.length === 0) return null;
+  const header = `${RULES_HEADING}\n`;
+  let total = header.length;
+  const lines = [];
+  for (const raw of rules) {
+    const cleaned = sanitizeRuleLine(raw);
+    if (!cleaned) continue;
+    const line = `- ${cleaned}`;
+    const sep = lines.length > 0 ? 1 : 0;
+    if (total + sep + line.length > MAX_RULES_CHARS) {
+      if (lines.length === 0) {
+        const room = MAX_RULES_CHARS - header.length;
+        if (room > 2) lines.push(line.slice(0, room));
+      }
+      break;
+    }
+    lines.push(line);
+    total += sep + line.length;
+  }
+  if (lines.length === 0) return null;
+  return `${header}${lines.join("\n")}`;
+}
 
 function readAutoNote(projectRoot, env) {
   try {
@@ -130,8 +209,8 @@ process.stdin.on("end", () => {
   }
 
   const source = typeof data.source === "string" ? data.source : "";
-  const canShowAuto = source !== "resume" && source !== "fork";
-  const autoInfo = canShowAuto ? readAutoNote(config.projectRoot, process.env) : { exists: false };
+  const canShowExtras = source !== "resume" && source !== "fork";
+  const autoInfo = canShowExtras ? readAutoNote(config.projectRoot, process.env) : { exists: false };
 
   let realNoteMtimeMs = null;
   if (ptr.exists && ptr.path) {
@@ -143,7 +222,30 @@ process.stdin.on("end", () => {
   }
   const showAuto = autoInfo.exists && (!ptr.exists || (realNoteMtimeMs !== null && autoInfo.mtimeMs > realNoteMtimeMs));
 
-  if (!ptr.exists && !showAuto) process.exit(0);
+  let reminder = null;
+  let rulesBlock = null;
+  if (canShowExtras) {
+    try {
+      const stateInfo = readLessonsState(process.env);
+      if (stateInfo.ok) {
+        if (config.learnings) {
+          const isDue =
+            stateInfo.lastScanMs === null ||
+            Date.now() - stateInfo.lastScanMs > config.learningsEveryDays * MS_PER_DAY;
+          if (isDue) {
+            const learningsCmd = process.env.CLAUDE_PLUGIN_ROOT ? "/handoff:learnings" : "/handoff-learnings";
+            reminder = `Command review is due. Run ${learningsCmd}.`;
+          }
+        }
+        rulesBlock = formatAcceptedRules(stateInfo.rules);
+      }
+    } catch {
+      reminder = null;
+      rulesBlock = null;
+    }
+  }
+
+  if (!ptr.exists && !showAuto && !reminder && !rulesBlock) process.exit(0);
 
   let systemMessage;
   let additionalContext;
@@ -151,7 +253,7 @@ process.stdin.on("end", () => {
   if (!ptr.exists && showAuto) {
     systemMessage = "Auto-saved summary from the previous session found (unverified).";
     additionalContext = `${AUTO_SAVE_HEADING}\n\n${autoInfo.content}`;
-  } else {
+  } else if (ptr.exists) {
     let msg;
     if (config.messages.resume) {
       const skillCmd = process.env.CLAUDE_PLUGIN_ROOT ? "/handoff:handoff" : "/handoff";
@@ -184,12 +286,22 @@ process.stdin.on("end", () => {
     }
   }
 
-  console.log(JSON.stringify({
-    systemMessage,
-    hookSpecificOutput: {
+  if (reminder) {
+    systemMessage = systemMessage ? `${systemMessage}\n${reminder}` : reminder;
+  }
+  if (rulesBlock) {
+    additionalContext = additionalContext ? `${additionalContext}\n\n${rulesBlock}` : rulesBlock;
+  }
+
+  const output = {};
+  if (systemMessage) output.systemMessage = systemMessage;
+  if (additionalContext) {
+    output.hookSpecificOutput = {
       hookEventName: event,
       additionalContext,
-    },
-  }));
+    };
+  }
+
+  console.log(JSON.stringify(output));
   process.exit(0);
 });

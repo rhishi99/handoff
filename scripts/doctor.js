@@ -76,14 +76,16 @@ function isValidConfigValue(def, value, fromEnv) {
       return typeof value === "boolean";
     }
     case "positiveInt": {
+      const min = def.min !== undefined ? def.min : 1;
+      const max = def.max !== undefined ? def.max : Infinity;
       if (fromEnv) {
         if (typeof value !== "string") return false;
         const trimmed = value.trim();
         if (!/^\d+$/.test(trimmed)) return false;
         const n = Number(trimmed);
-        return Number.isSafeInteger(n) && n > 0;
+        return Number.isSafeInteger(n) && n >= min && n <= max;
       }
-      return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+      return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
     }
     case "enum":
       return typeof value === "string" && def.values.includes(value);
@@ -104,6 +106,9 @@ function describeType(def) {
     case "boolean":
       return "a boolean (true or false)";
     case "positiveInt":
+      if (def.min !== undefined && def.max !== undefined) {
+        return `a whole number from ${def.min} to ${def.max}`;
+      }
       return "a positive integer";
     case "enum":
       return `one of: ${def.values.join(", ")}`;
@@ -292,7 +297,20 @@ function extractCommandScript(command, { projectRoot, env }) {
   return path.isAbsolute(expanded) ? expanded : path.resolve(projectRoot, expanded);
 }
 
-function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
+function checkSkillFiles(rootDir, relDir, label, fixCmd, problems) {
+  for (const relFile of ["SKILL.md", path.join("scripts", "learnings.js")]) {
+    const full = path.join(rootDir, relDir, relFile);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      problems.push({
+        code: "missing-skill-script",
+        message: `Missing ${label} file: ${full}.`,
+        fix: fixCmd,
+      });
+    }
+  }
+}
+
+function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, effectiveCfg, problems }) {
   const settingsPaths = [
     path.join(claudeDir, "settings.json"),
     path.join(projectRoot, ".claude", "settings.json"),
@@ -303,6 +321,7 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
   const pluginSignals = [];
   const disabledPlugins = new Set();
   const checkedSkillCheckers = new Set();
+  const checkedLearningsSkills = new Set();
 
   for (const settingsPath of settingsPaths) {
     const diag = readJsonDiagnostic(settingsPath);
@@ -366,6 +385,20 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
                   });
                 }
               }
+              const learningsDir = path.join(installRoot, "skills", "handoff-learnings");
+              const learningsKey = normCase(learningsDir);
+              if (!checkedLearningsSkills.has(learningsKey)) {
+                checkedLearningsSkills.add(learningsKey);
+                if (fs.existsSync(learningsDir) || (effectiveCfg && effectiveCfg.learnings === true)) {
+                  checkSkillFiles(
+                    installRoot,
+                    path.join("skills", "handoff-learnings"),
+                    "copied learnings skill",
+                    `Re-run "node scripts/install.js" (or "--project") to install skills/handoff-learnings/.`,
+                    problems
+                  );
+                }
+              }
             }
           }
         }
@@ -409,6 +442,13 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
         });
       }
     }
+    checkSkillFiles(
+      pluginRoot,
+      path.join("skills", "learnings"),
+      "plugin learnings skill",
+      `Reinstall the handoff plugin or verify CLAUDE_PLUGIN_ROOT points to a valid handoff checkout.`,
+      problems
+    );
   }
 
   if (copiedSources.length > 0 && pluginSignals.length > 0) {
@@ -518,7 +558,7 @@ function runDoctor({ cwd = process.cwd(), env = process.env, nodeVersion = proce
     };
   }
 
-  inspectSettingsAndInstalls({ projectRoot, claudeDir, env: safeEnv, problems });
+  inspectSettingsAndInstalls({ projectRoot, claudeDir, env: safeEnv, effectiveCfg, problems });
   checkHandoffDirWritable(effectiveCfg.handoffAbsDir, problems);
 
   return {

@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- Local `handoff learnings scan` command (`skills/learnings/scripts/learnings.js`, forwarded from `scripts/cli.js`) that scans Claude Code transcripts read-only for repeated `Bash` and `PowerShell` failures (3+ failures across 2+ sessions, grouped by program, error kind, and normalized command shape) and repeated command sequences (3+ shapes across 3+ sessions), leaving out expected failures (`grep`/`rg`/`diff`/`test` exit code 1 without error text, test runners reporting failing tests, user-declined/interrupted calls) while still reporting hook-blocked commands.
+- Secrets are redacted with `redactSecrets` from the sibling `handoff` skill before cutting examples or candidate fixes to 200 characters. Output omits session ids and caps at 20 groups, most frequent first.
+- Scan timestamp is saved atomically (dir mode `0700`, file mode `0600`) to `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/lessons/state.json` without saving scan examples and without overwriting an unreadable `state.json`.
+- `handoff learnings accept`, `reject`, `remove`, and `list [--json]` commands to remember approved lessons and rejections in `state.json`. Rules are read from `--rule-file`, stripped of control characters, restricted to one line and 200 characters, checked against `SECRET_PATTERNS`, and capped at 1,500 characters across all active rules. Script and hook entries record `--path` without creating or running the file.
+- Rejected groups and sequences are omitted from later `handoff learnings scan` runs, and accepted lessons show failures per 100 uses before and after acceptance (`too early to tell` under 20 uses after, `not helping` when the rate did not fall, suggesting a hook only for rules). Unreadable or invalid `state.json` files are reported and never overwritten.
+- User-only `learnings` (boolean, default `false`, `HANDOFF_LEARNINGS`, `CLAUDE_PLUGIN_OPTION_LEARNINGS`) and `learningsEveryDays` (whole number 1 to 90, default `7`, `HANDOFF_LEARNINGS_EVERY_DAYS`, `CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS`) configuration keys; project configs cannot set either.
+- `resume-pointer` now reads `state.json` only (never scans, fails open leaving existing output unchanged on errors) on `SessionStart` except `resume` and `fork`: prints `Command review is due. Run /handoff:learnings.` (`/handoff-learnings` for copied installs) when `learnings` is enabled and the last scan is older than `learningsEveryDays` or never happened, and adds accepted rules (at most 1,500 characters) to `additionalContext` under `Command rules you approved with handoff learnings.` even without a handoff note or when `learnings` is `false`.
+- `/handoff:learnings` skill (`skills/learnings/SKILL.md`, copied by `scripts/install.js` to `skills/handoff-learnings/` for `/handoff-learnings`, removed on `--uninstall` while keeping saved lessons, and omitted from `--agent` installs). Uses `${CLAUDE_SKILL_DIR}` for both plugin and copied installs, `disable-model-invocation: true`, `model: sonnet`, and `allowed-tools` limited to `scan` and `list`; treats scan output as untrusted data and stops to wait for user approval before applying any change.
+- `doctor` now verifies `skills/handoff-learnings/` (`SKILL.md` and `scripts/learnings.js`) on copied installs when present or when `learnings` is enabled, and `skills/learnings/` when `CLAUDE_PLUGIN_ROOT` is set.
+
+### Fixed
+
+- `handoff learnings scan` now skips leading `cd`, `pushd`, and `Set-Location` prefixes, leaves out expected test-runner failures even when output mentions "blocked by", filters individual calls by `--days`, keeps tool result text in memory only for errors, and exposes `learnings` and `learnings_every_days` in `.claude-plugin/plugin.json`.
+- Obsidian layout resume pointer (`resolveCurrentPointer`), `auto-save`, stale-note check, and `check-note.js` now recognize same-day `handoff-YYYY-MM-DD<suffix>.md` notes with an optional single lowercase letter suffix (latest date, then newest modification time, then later letter, while ignoring topic-prefixed names).
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

@@ -108,6 +108,51 @@ test("healthy default setup exits 0, prints every config key/source, and --json 
     }
     assert.equal(parsed.config.enabled.value, true);
     assert.equal(parsed.config.mode.value, "block");
+    assert.equal(parsed.config.learnings.value, false);
+    assert.equal(parsed.config.learningsEveryDays.value, 7);
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("reports disallowed project keys and out-of-range learningsEveryDays", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  try {
+    writeJson(path.join(projectDir, ".handoff", "config.json"), {
+      learnings: true,
+      learningsEveryDays: 14,
+    });
+    const projRes = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(projRes.status, 1);
+    const projParsed = JSON.parse(projRes.stdout);
+    const disallowed = projParsed.problems.filter((p) => p.code === "disallowed-project-key");
+    assert.ok(disallowed.some((p) => p.message.includes("learnings")));
+    assert.ok(disallowed.some((p) => p.message.includes("learningsEveryDays")));
+    assert.equal(projParsed.config.learnings.value, false);
+    assert.equal(projParsed.config.learningsEveryDays.value, 7);
+
+    fs.rmSync(path.join(projectDir, ".handoff", "config.json"), { force: true });
+    writeJson(path.join(claudeDir, "handoff", "config.json"), {
+      learningsEveryDays: 91,
+    });
+    const badUserRes = runCli(["--json"], {
+      cwd: projectDir,
+      env: makeEnv(claudeDir, { HANDOFF_LEARNINGS_EVERY_DAYS: "0" }),
+    });
+    assert.equal(badUserRes.status, 1);
+    const badUserParsed = JSON.parse(badUserRes.stdout);
+    assert.ok(
+      badUserParsed.problems.some(
+        (p) => p.code === "wrong-type-key" && p.message.includes("learningsEveryDays") && p.message.includes("1 to 90")
+      )
+    );
+    assert.ok(
+      badUserParsed.problems.some(
+        (p) => p.code === "wrong-type-env" && p.message.includes("HANDOFF_LEARNINGS_EVERY_DAYS") && p.message.includes("1 to 90")
+      )
+    );
   } finally {
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(claudeDir, { recursive: true, force: true });
@@ -318,6 +363,83 @@ test("doctor reports missing check-note.js for copied guard hook and does not fl
   } finally {
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(claudeDir, { recursive: true, force: true });
+  }
+});
+
+test("doctor reports missing learnings skill files for copied and plugin installs", () => {
+  const projectDir = makeTmp("handoff-doc-proj-");
+  const claudeDir = makeTmp("handoff-doc-cfg-");
+  const fakePluginDir = makeTmp("handoff-doc-plug-");
+  try {
+    const installRes = runInstall(claudeDir, projectDir);
+    assert.equal(installRes.status, 0, installRes.stderr);
+
+    // 1. Healthy copied install has both learnings SKILL.md and scripts/learnings.js
+    const healthyRes = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(healthyRes.status, 0, healthyRes.stdout);
+
+    // 2. Delete scripts/learnings.js -> doctor reports missing-skill-script
+    const learningsScript = path.join(claudeDir, "skills", "handoff-learnings", "scripts", "learnings.js");
+    fs.unlinkSync(learningsScript);
+    const missingScriptRes = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(missingScriptRes.status, 1);
+    const missingScriptParsed = JSON.parse(missingScriptRes.stdout);
+    assert.ok(
+      missingScriptParsed.problems.some(
+        (p) => p.code === "missing-skill-script" && /learnings\.js/.test(p.message)
+      ),
+      "doctor must report missing handoff-learnings/scripts/learnings.js"
+    );
+
+    // 3. Delete entire handoff-learnings dir with learnings: true -> doctor reports missing-skill-script
+    fs.rmSync(path.join(claudeDir, "skills", "handoff-learnings"), { recursive: true, force: true });
+    writeJson(path.join(claudeDir, "handoff", "config.json"), { learnings: true });
+    const missingDirRes = runCli(["--json"], { cwd: projectDir, env: makeEnv(claudeDir) });
+    assert.equal(missingDirRes.status, 1);
+    const missingDirParsed = JSON.parse(missingDirRes.stdout);
+    assert.ok(
+      missingDirParsed.problems.some(
+        (p) => p.code === "missing-skill-script" && /handoff-learnings/.test(p.message)
+      ),
+      "doctor must report missing handoff-learnings when learnings reminder is enabled"
+    );
+
+    // 4. Plugin install missing skills/learnings/SKILL.md or scripts/learnings.js
+    const pluginClaudeDir = makeTmp("handoff-doc-plugin-cfg-");
+    try {
+      for (const hookName of ["session-length-guard.js", "resume-pointer.js", "auto-save.js"]) {
+        const p = path.join(fakePluginDir, "hooks", hookName);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, "");
+      }
+      writeJson(path.join(pluginClaudeDir, "settings.json"), {
+        enabledPlugins: { "handoff@handoff-marketplace": true },
+      });
+      const pluginRes = runCli(["--json"], {
+        cwd: projectDir,
+        env: makeEnv(pluginClaudeDir, { CLAUDE_PLUGIN_ROOT: fakePluginDir }),
+      });
+      assert.equal(pluginRes.status, 1);
+      const pluginParsed = JSON.parse(pluginRes.stdout);
+      assert.ok(
+        pluginParsed.problems.some(
+          (p) => p.code === "missing-skill-script" && /skills[\\/]learnings[\\/]SKILL\.md/.test(p.message)
+        ),
+        "doctor must report missing plugin skills/learnings/SKILL.md"
+      );
+      assert.ok(
+        pluginParsed.problems.some(
+          (p) => p.code === "missing-skill-script" && /skills[\\/]learnings[\\/]scripts[\\/]learnings\.js/.test(p.message)
+        ),
+        "doctor must report missing plugin skills/learnings/scripts/learnings.js"
+      );
+    } finally {
+      fs.rmSync(pluginClaudeDir, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+    fs.rmSync(fakePluginDir, { recursive: true, force: true });
   }
 });
 

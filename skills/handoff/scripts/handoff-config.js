@@ -63,6 +63,24 @@ const CONFIG_KEYS = Object.freeze([
     projectAllowed: true,
   }),
   Object.freeze({
+    key: "learnings",
+    env: "HANDOFF_LEARNINGS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_LEARNINGS",
+    type: "boolean",
+    default: false,
+    projectAllowed: false,
+  }),
+  Object.freeze({
+    key: "learningsEveryDays",
+    env: "HANDOFF_LEARNINGS_EVERY_DAYS",
+    pluginOption: "CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS",
+    type: "positiveInt",
+    min: 1,
+    max: 90,
+    default: 7,
+    projectAllowed: false,
+  }),
+  Object.freeze({
     key: "layout",
     env: "HANDOFF_LAYOUT",
     pluginOption: "CLAUDE_PLUGIN_OPTION_LAYOUT",
@@ -235,6 +253,10 @@ function resolveAutoNotePath(projectRoot, env = {}) {
   return path.join(resolveAutoDir(env), `${hash}.md`);
 }
 
+function resolveLessonsStatePath(env = {}) {
+  return path.join(resolveClaudeConfigDir(env), "handoff", "lessons", "state.json");
+}
+
 function normCase(p) {
   return process.platform === "win32" ? p.toLowerCase() : p;
 }
@@ -258,14 +280,16 @@ function parseValue(def, value, fromEnv) {
       return typeof value === "boolean" ? { ok: true, value } : { ok: false };
     }
     case "positiveInt": {
+      const min = def.min !== undefined ? def.min : 1;
+      const max = def.max !== undefined ? def.max : Infinity;
       if (fromEnv) {
         if (typeof value !== "string") return { ok: false };
         const trimmed = value.trim();
         if (!/^\d+$/.test(trimmed)) return { ok: false };
         const n = Number(trimmed);
-        return Number.isSafeInteger(n) && n > 0 ? { ok: true, value: n } : { ok: false };
+        return Number.isSafeInteger(n) && n >= min && n <= max ? { ok: true, value: n } : { ok: false };
       }
-      return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+      return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max
         ? { ok: true, value }
         : { ok: false };
     }
@@ -371,6 +395,8 @@ function loadConfig({ cwd = process.cwd(), env = process.env } = {}) {
     enabled: resolveKey("enabled", ctx),
     resume: resolveKey("resume", ctx),
     autoSave: resolveKey("autoSave", ctx),
+    learnings: resolveKey("learnings", ctx),
+    learningsEveryDays: resolveKey("learningsEveryDays", ctx),
     handoffDir,
     handoffAbsDir,
     layout,
@@ -454,6 +480,15 @@ function toPosixRelative(projectRoot, absPath) {
   return absPath;
 }
 
+const OBSIDIAN_LOG_NAME_RE = /^handoff-(\d{4}-\d{2}-\d{2})([a-z]?)\.md$/;
+
+function parseObsidianLogName(name) {
+  if (typeof name !== "string") return null;
+  const match = OBSIDIAN_LOG_NAME_RE.exec(name);
+  if (!match) return null;
+  return { date: match[1], suffix: match[2] };
+}
+
 function resolveCurrentPointer(config) {
   const empty = { exists: false, path: null, displayPath: null, readHint: null };
   if (config.layout === "obsidian") {
@@ -464,17 +499,37 @@ function resolveCurrentPointer(config) {
     } catch {
       return empty;
     }
-    const dated = entries
-      .filter((name) => /^handoff-\d{4}-\d{2}-\d{2}\.md$/.test(name))
-      .sort()
-      .reverse();
-    for (const name of dated) {
+    const candidates = [];
+    for (const name of entries) {
+      const parsed = parseObsidianLogName(name);
+      if (!parsed) continue;
       const full = path.join(logsDir, name);
-      if (isNonEmptyFile(full)) {
+      let stat;
+      try {
+        stat = fs.statSync(full);
+      } catch {
+        continue;
+      }
+      if (!stat.isFile() || stat.size === 0) continue;
+      candidates.push({
+        full,
+        date: parsed.date,
+        suffix: parsed.suffix,
+        mtimeMs: stat.mtimeMs,
+      });
+    }
+    candidates.sort((a, b) => {
+      if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+      if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs;
+      if (a.suffix !== b.suffix) return a.suffix > b.suffix ? -1 : 1;
+      return 0;
+    });
+    for (const candidate of candidates) {
+      if (isNonEmptyFile(candidate.full)) {
         return {
           exists: true,
-          path: full,
-          displayPath: toPosixRelative(config.projectRoot, full),
+          path: candidate.full,
+          displayPath: toPosixRelative(config.projectRoot, candidate.full),
           readHint: "head -25",
         };
       }
@@ -500,8 +555,10 @@ module.exports = {
   isInsideDir,
   loadConfig,
   loadLogTemplate,
+  parseObsidianLogName,
   resolveAutoDir,
   resolveAutoNotePath,
   resolveCurrentPointer,
+  resolveLessonsStatePath,
   isAllowedHandoffPath,
 };

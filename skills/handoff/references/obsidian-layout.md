@@ -5,6 +5,7 @@ Create `<handoffDir>/logs/` if missing and note in the status report that you cr
 ## 1. `<handoffDir>/logs/handoff-YYYY-MM-DD.md`
 
 Use absolute ISO date `YYYY-MM-DD`. If the file already exists, append a new `## <HH:MM>` section.
+Same-day notes with a single lowercase letter suffix (`handoff-YYYY-MM-DDb.md`) are also recognized on resume and by `check-note.js` (latest date, then newest modification time, then later letter); `write-log.js` keeps writing `handoff-YYYY-MM-DD.md`.
 
 If `templatePath` is configured (`HANDOFF_TEMPLATE_PATH`, `CLAUDE_PLUGIN_OPTION_TEMPLATE_PATH`, project `.handoff/config.json`, or user config) and the file is readable, `skills/handoff/scripts/write-log.js` (via `loadLogTemplate` in `scripts/handoff-config.js`) uses that file's template for the appended entry. If the file is missing or unreadable, it falls back to the default template below.
 

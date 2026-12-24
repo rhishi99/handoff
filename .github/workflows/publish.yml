@@ -1,0 +1,29 @@
+# Publishes to npm with trusted publishing (no stored token).
+# Setup: https://docs.npmjs.com/trusted-publishers
+# Re-run for an existing tag: gh workflow run publish.yml --ref v0.3.0
+name: Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check that the tag matches package.json
+        run: test "$GITHUB_REF" = "refs/tags/v$(node -p "require('./package.json').version")"
+      - run: node --test
+      - run: node scripts/hygiene.js
+      - run: npm publish

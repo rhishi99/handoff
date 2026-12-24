@@ -16,6 +16,7 @@ function printHelp() {
       "  uninstall [options]   Remove handoff skill and hooks",
       "  doctor [options]      Run read-only diagnostics",
       "  stats [options]       Measure local Claude Code sessions",
+      "  learnings <cmd>       Find repeated command failures and sequences",
       "",
       "Options:",
       "  -h, --help            Show this help message",
@@ -24,8 +25,7 @@ function printHelp() {
   );
 }
 
-function runScript(scriptName, args) {
-  const scriptPath = path.join(SCRIPTS_DIR, scriptName);
+function runScriptPath(scriptPath, scriptName, args) {
   const result = spawnSync(process.execPath, [scriptPath, ...args], {
     stdio: "inherit",
   });
@@ -34,6 +34,10 @@ function runScript(scriptName, args) {
     process.exit(1);
   }
   process.exit(result.status === null ? 1 : result.status);
+}
+
+function runScript(scriptName, args) {
+  runScriptPath(path.join(SCRIPTS_DIR, scriptName), scriptName, args);
 }
 
 function main() {
@@ -59,6 +63,9 @@ function main() {
     runScript("doctor.js", rest);
   } else if (command === "stats") {
     runScript("stats.js", rest);
+  } else if (command === "learnings") {
+    const learningsPath = path.join(SCRIPTS_DIR, "..", "skills", "learnings", "scripts", "learnings.js");
+    runScriptPath(learningsPath, "learnings.js", rest);
   } else {
     console.error(`Unknown command: ${command}`);
     printHelp();

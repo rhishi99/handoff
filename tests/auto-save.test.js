@@ -695,3 +695,38 @@ test("resume-pointer ignores auto notes older than 14 days", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("auto-save skips when a newer suffixed obsidian note exists", () => {
+  const proj = makeTmp("handoff-as-obs-proj-");
+  const cfgDir = makeTmp("handoff-as-obs-cfg-");
+  const trDir = makeTmp("handoff-as-obs-tr-");
+  try {
+    const logs = path.join(proj, "obsidian-memory", "logs");
+    fs.mkdirSync(logs, { recursive: true });
+    const plain = path.join(logs, "handoff-2026-12-24.md");
+    const suffixed = path.join(logs, "handoff-2026-12-24b.md");
+    fs.writeFileSync(plain, "## Current\n- old plain\n", "utf8");
+    fs.writeFileSync(suffixed, "## Current\n- newer suffixed\n", "utf8");
+    const tOld = new Date("2026-12-24T09:00:00.000Z");
+    const tNew = new Date("2026-12-24T12:00:00.000Z");
+    fs.utimesSync(plain, tOld, tOld);
+    fs.utimesSync(suffixed, tNew, tNew);
+
+    const trPath = path.join(trDir, "s.jsonl");
+    writeTranscript(trPath, [
+      userLine("r1", { timestamp: "2026-12-24T10:00:00.000Z" }),
+      assistantEditLine("Edit", path.join(proj, "src", "app.js"), { timestamp: "2026-12-24T10:30:00.000Z" }),
+      assistantTextLine("done", { timestamp: "2026-12-24T10:31:00.000Z" }),
+    ]);
+
+    runAutoSave(
+      { cwd: proj, hook_event_name: "SessionEnd", reason: "other", transcript_path: trPath },
+      { configDir: cfgDir }
+    );
+    assert.equal(fs.existsSync(autoNotePathFor(cfgDir, proj)), false);
+  } finally {
+    fs.rmSync(proj, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(trDir, { recursive: true, force: true });
+  }
+});
