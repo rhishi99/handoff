@@ -9,7 +9,7 @@ All notable changes to this project are documented in this file.
 - Read-only local git loose-ends check (`skills/handoff/scripts/loose-ends.js`), run in Step 1 of `/handoff` and recorded under `Open` when non-empty. Prints at most 10 lines labeled as data (nothing when clean, not a git repo, or `git` is missing): uncommitted file count and up to 5 names, unpushed commits on the current branch or `no upstream`, other local branches with unpushed commits (count and up to 5 names), stash count, and other dirty worktrees (count). Runs local git only with `--no-optional-locks` and `-c core.fsmonitor=false` (2 s per call, 8 s total, always exit `0`), never inside the project working directory, stripping control characters and cutting names to 100 characters.
 - `hooks/session-length-guard.js` now allows `node <installed path>/loose-ends.js` with no arguments through the block gate, sharing the same real-path check as `check-note.js`; project-local copies stay blocked.
 
-## [0.3.0]
+## [0.3.0] - 2026-12-24
 
 ### Added
 
