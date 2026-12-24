@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Local `handoff learnings scan` command (`skills/learnings/scripts/learnings.js`, forwarded from `scripts/cli.js`) that scans Claude Code transcripts read-only for repeated `Bash` and `PowerShell` failures (3+ failures across 2+ sessions, grouped by program, error kind, and normalized command shape) and repeated command sequences (3+ shapes across 3+ sessions), leaving out expected failures (`grep`/`rg`/`diff`/`test` exit code 1 without error text, test runners reporting failing tests, user-declined/interrupted calls) while still reporting hook-blocked commands.
+- Secrets are redacted with `redactSecrets` from the sibling `handoff` skill before cutting examples or candidate fixes to 200 characters. Output omits session ids and caps at 20 groups, most frequent first.
+- Scan timestamp is saved atomically (dir mode `0700`, file mode `0600`) to `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/lessons/state.json` without saving scan examples and without overwriting an unreadable `state.json`.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
