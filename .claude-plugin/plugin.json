@@ -8,12 +8,23 @@
   },
   "repository": "https://github.com/rhishi99/handoff",
   "license": "MIT",
+  "homepage": "https://rhishi99.github.io/handoff/",
   "keywords": [
     "claude-code",
+    "claude-code-plugin",
+    "claude-code-hooks",
+    "claude-code-skills",
+    "claude",
+    "session-handoff",
     "handoff",
-    "context",
-    "tokens",
-    "hooks"
+    "context-window",
+    "context-management",
+    "token-usage",
+    "session-management",
+    "agent-memory",
+    "ai-agents",
+    "developer-tools",
+    "cli"
   ],
   "userConfig": {
     "enabled": {
