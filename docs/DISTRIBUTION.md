@@ -30,7 +30,7 @@ Question: can `handoff` ship like `agy-headless-bridge` (package registry, MCP, 
 
 - `package.json`: remove `private`, scope the name, add `bin`, `files`, `publishConfig.access: public`.
 - `npm pack --dry-run` today ships 57 files, including `tests/`, `site/`, `.harness/`. `files` fixes that.
-- One small `bin` entry mapping `install` and `doctor` to the existing scripts.
+- One small `bin` entry mapping `install` and `doctor` to the existing scripts (updated in v0.3.0 to also map `uninstall`, `stats`, and `learnings`).
 - First publish needs an npm login on the owner's side.
 
 ### Claude plugin directory

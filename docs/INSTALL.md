@@ -32,7 +32,7 @@ claude plugin install handoff@handoff-marketplace
 
 ## Option 3: Manual copy
 
-Copy `skills/handoff/` and `hooks/` into `~/.claude/` and merge the hook entries from [examples/settings.snippet.json](../examples/settings.snippet.json) into `~/.claude/settings.json`. Use `$HOME` or an absolute path in hook commands, never a quoted `~` (for example `"~/..."`), because Node does not expand `~` inside quotes.
+Copy `skills/handoff/` to `~/.claude/skills/handoff/`, `skills/learnings/` to `~/.claude/skills/handoff-learnings/`, and `hooks/` into `~/.claude/`, then merge the hook entries from [examples/settings.snippet.json](../examples/settings.snippet.json) into `~/.claude/settings.json` (includes `session-length-guard.js`, `resume-pointer.js`, and `auto-save.js`). Use `$HOME` or an absolute path in hook commands, never a quoted `~` (for example `"~/..."`), because Node does not expand `~` inside quotes.
 
 ## Diagnostics
 
@@ -45,6 +45,15 @@ npx @rhishi99/handoff@0.3.0 doctor --project <dir>  # check a specific project d
 ```
 
 (Or `node scripts/doctor.js` from a repo clone.) `doctor` exits `0` when healthy and `1` when it finds a problem, with a fix hint for each issue.
+
+## Stats and learnings
+
+Both commands read local Claude Code transcripts read-only and send nothing over the network:
+
+```bash
+node scripts/stats.js                               # or npx @rhishi99/handoff@0.3.0 stats
+node scripts/cli.js learnings scan --days 30        # or npx @rhishi99/handoff@0.3.0 learnings scan --days 30
+```
 
 ## Uninstall
 

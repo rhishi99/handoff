@@ -1,7 +1,7 @@
 {
   "name": "@rhishi99/handoff",
   "version": "0.3.0",
-  "description": "Session handoff skill and token-aware session guard for Claude Code",
+  "description": "Session handoff skill, auto-save net, Learnings command review, token guard, stats, and doctor for Claude Code",
   "license": "MIT",
   "repository": {
     "type": "git",

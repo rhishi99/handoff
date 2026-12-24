@@ -1,6 +1,6 @@
 # Agent Support
 
-**Token warnings and the gate work in Claude Code only.** No test in this repository proves that `session-length-guard.js` or `resume-pointer.js` works in any other coding agent.
+**Token warnings and the gate work in Claude Code only** (along with auto-save and Learnings). No test in this repository proves that `session-length-guard.js`, `resume-pointer.js`, or `auto-save.js` works in any other coding agent.
 
 For all other verified agents listed below, `node scripts/install.js --agent <name>` installs only the `skills/handoff/` bundle into the agent's documented project-level skill directory.
 

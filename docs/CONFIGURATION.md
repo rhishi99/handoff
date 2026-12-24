@@ -33,7 +33,7 @@ Relative paths that remain inside `projectRoot` (for example `notes/handoff`) ar
 
 | Key | Env var | Plugin option | Type | Default | Project allowed | Description |
 | --- | --- | --- | --- | --- | --- | --- |
-| `enabled` | `HANDOFF_ENABLED` | `CLAUDE_PLUGIN_OPTION_ENABLED` | `boolean` | `true` | yes | Enable or disable both guard and resume hooks. |
+| `enabled` | `HANDOFF_ENABLED` | `CLAUDE_PLUGIN_OPTION_ENABLED` | `boolean` | `true` | yes | Enable or disable all hooks (guard, resume pointer, and auto-save). |
 | `resume` | `HANDOFF_RESUME` | `CLAUDE_PLUGIN_OPTION_RESUME` | `boolean` | `true` | yes | Emit a one-line resume pointer on `SessionStart` when a handoff file exists. |
 | `autoSave` | `HANDOFF_AUTO_SAVE` | `CLAUDE_PLUGIN_OPTION_AUTO_SAVE` | `boolean` | `true` | yes | Auto-save a redacted session summary on `SessionEnd` and `PreCompact` when `/handoff` was not run. |
 | `learnings` | `HANDOFF_LEARNINGS` | `CLAUDE_PLUGIN_OPTION_LEARNINGS` | `boolean` | `false` | no | Remind on `SessionStart` when a command review is due. The command always works when this is `false`. |

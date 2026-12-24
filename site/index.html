@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>handoff: stop long Claude Code sessions, resume from a note</title>
-<meta name="description" content="A free skill and token guard for Claude Code. It warns at 100k tokens, blocks new work at 150k, and saves a short note for the next session.">
+<meta name="description" content="A free skill and token guard for Claude Code. Warns at 100k tokens, blocks new work at 150k, auto-saves forgotten sessions, warns on stale notes, reviews repeated command failures, and ships local stats and doctor.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://rhishi99.github.io/handoff/">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="theme-color" content="#2343c9">
 <meta property="og:type" content="website">
 <meta property="og:title" content="handoff: stop at 150k, start again from a note">
-<meta property="og:description" content="A free skill and token guard for Claude Code. It warns at 100k tokens, blocks new work at 150k, and saves a short note for the next session.">
+<meta property="og:description" content="A free skill and token guard for Claude Code. Warns at 100k tokens, blocks new work at 150k, auto-saves forgotten sessions, warns on stale notes, reviews repeated command failures, and ships local stats and doctor.">
 <meta property="og:url" content="https://rhishi99.github.io/handoff/">
 <meta property="og:image" content="https://rhishi99.github.io/handoff/social-preview.png">
 <meta property="og:image:width" content="1200">
@@ -281,7 +281,7 @@ footer svg{display:block;width:min(100%,560px);height:auto}
 <div class="wrap">
   <div class="bar">
     <a class="logo" href="#main" aria-label="handoff"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -760 3131 780" role="img" aria-label="handoff"><path d="M53.2 0V-723.9H185.2V-470.7H191.1Q205.3 -492.6 224.8 -507.7Q244.3 -522.7 269.1 -530.8Q294 -538.9 323.2 -538.9Q368.8 -538.9 399.9 -521.6Q430.9 -504.3 447.1 -468.5Q463.4 -432.7 463.4 -376.3V0H331V-347.7Q331 -366.6 327 -380.5Q323.1 -394.5 315.3 -404Q307.4 -413.4 295.3 -418.2Q283.3 -422.9 267.2 -422.9Q242.5 -422.9 224 -408.7Q205.5 -394.5 195.4 -368.7Q185.2 -342.8 185.2 -306.7V0Z" fill="var(--on)"/><path d="M682.6 12Q654.6 12 628.3 4.5Q602 -3 581.1 -19.9Q560.2 -36.8 548.2 -65.1Q536.2 -93.4 536.2 -134.3Q536.2 -182.5 554.6 -217Q573 -251.6 608.8 -273.9Q644.5 -296.1 697.7 -306.7Q750.8 -317.3 819.7 -317.3V-367.8Q819.7 -389 813.2 -404.2Q806.7 -419.4 792.4 -428.1Q778.2 -436.7 753.8 -436.7Q727.8 -436.7 712.3 -428.4Q696.9 -420.1 690.4 -406.7Q684 -393.2 684 -376.5V-366.5H557.6Q556.6 -370.9 556.6 -375.2Q556.6 -379.6 556.6 -385Q556.6 -435.2 581.2 -469.5Q605.9 -503.8 651 -521.4Q696 -538.9 757 -538.9Q816 -538.9 859.7 -522.3Q903.3 -505.7 927.5 -469.2Q951.7 -432.8 951.7 -372V-127.5Q951.7 -110.7 960.2 -102Q968.6 -93.2 982.4 -93.2H1009.8V-5.5Q996.4 0.8 975.7 6Q954.9 11.3 929.2 11.3Q902.1 11.3 881.9 2.8Q861.8 -5.6 849.4 -21.1Q836.9 -36.5 832.4 -56.8H826.9Q812.7 -37.5 792.8 -21.8Q772.9 -6.1 745.8 3Q718.8 12 682.6 12ZM731.2 -91.2Q751 -91.2 767.3 -98.8Q783.6 -106.4 795.3 -120.1Q806.9 -133.7 813.3 -153.1Q819.7 -172.5 819.7 -196.1V-237.3Q769.8 -237.3 736.7 -227.6Q703.6 -217.9 687.5 -199.1Q671.3 -180.3 671.3 -152.5Q671.3 -132.8 678.2 -119.1Q685.1 -105.3 698.5 -98.3Q711.9 -91.2 731.2 -91.2Z" fill="var(--on)"/><path d="M1060.2 0V-526.9H1171.6L1180.9 -458.2H1186.5Q1202 -484.7 1222.8 -502.6Q1243.6 -520.6 1270.2 -529.7Q1296.9 -538.9 1328.5 -538.9Q1374.7 -538.9 1406.3 -521.6Q1437.8 -504.3 1454.1 -468.5Q1470.4 -432.7 1470.4 -376.3V0H1338V-347.7Q1338 -366.6 1334 -380.5Q1330.1 -394.5 1322.3 -404Q1314.4 -413.4 1302.3 -418.2Q1290.3 -422.9 1274.2 -422.9Q1249.5 -422.9 1231 -408.7Q1212.5 -394.5 1202.4 -368.7Q1192.2 -342.8 1192.2 -306.7V0Z" fill="var(--on)"/><path d="M1720.1 12Q1664 12 1625.2 -17.5Q1586.5 -46.9 1566.7 -108.5Q1547 -170.1 1547 -266.2Q1547 -361.1 1566.5 -421.2Q1586 -481.3 1624 -510.1Q1661.9 -538.9 1715.2 -538.9Q1745.3 -538.9 1769.2 -530.8Q1793.1 -522.6 1811.1 -506.8Q1829.2 -491 1841.1 -468.6H1846.8V-723.9H1978.9V0H1870.4L1861 -67.6H1854.9Q1836.2 -30.8 1801.9 -9.4Q1767.7 12 1720.1 12ZM1764.7 -100.2Q1794.6 -100.2 1812.5 -116.5Q1830.5 -132.9 1838.8 -164Q1847.2 -195.2 1847.2 -240V-282.1Q1847.2 -316.6 1842.3 -343.1Q1837.4 -369.6 1827.5 -387.3Q1817.5 -405 1801.6 -414.1Q1785.8 -423.2 1764 -423.2Q1734.5 -423.2 1716.5 -408.4Q1698.6 -393.6 1690.6 -362.9Q1682.5 -332.1 1682.5 -283.9V-238.6Q1682.5 -191.6 1690.4 -160.8Q1698.3 -130 1716.4 -115.1Q1734.5 -100.2 1764.7 -100.2Z" fill="var(--on)"/><path d="M2285.3 12Q2211.1 12 2160.8 -17Q2110.4 -45.9 2084.7 -107Q2059 -168.1 2059 -263.3Q2059 -359.3 2084.7 -420Q2110.4 -480.6 2160.8 -509.8Q2211.1 -538.9 2285.3 -538.9Q2359.9 -538.9 2410.3 -509.8Q2460.7 -480.6 2486.5 -420Q2512.3 -359.3 2512.3 -263.3Q2512.3 -168.1 2486.5 -107Q2460.7 -45.9 2410.3 -17Q2359.9 12 2285.3 12ZM2285.3 -92.9Q2318.4 -92.9 2338.4 -107.8Q2358.5 -122.8 2367.6 -154.9Q2376.7 -186.9 2376.7 -237.6V-288.7Q2376.7 -339.8 2367.6 -371.9Q2358.5 -404 2338.4 -419Q2318.4 -434 2285.3 -434Q2252.7 -434 2232.6 -419Q2212.4 -404 2203.5 -371.9Q2194.5 -339.8 2194.5 -288.7V-237.6Q2194.5 -186.9 2203.5 -154.9Q2212.4 -122.8 2232.6 -107.8Q2252.7 -92.9 2285.3 -92.9Z" fill="var(--on)"/><path d="M2613.1 0V-421.9H2551.9V-526.9H2613.1V-592Q2613.1 -641 2627.7 -672.4Q2642.3 -703.8 2671.3 -718.7Q2700.3 -733.7 2743.9 -733.7Q2755.7 -733.7 2770.7 -731.8Q2785.7 -729.9 2800.4 -726.8Q2815.1 -723.8 2824.3 -719.4V-628.8H2783.1Q2762.9 -628.8 2754.1 -618.1Q2745.3 -607.4 2745.3 -588V-526.9H2824.3V-421.9H2745.3V0Z" fill="var(--on)"/><path d="M2899.1 0V-421.9H2837.9V-526.9H2899.1V-592Q2899.1 -641 2913.7 -672.4Q2928.3 -703.8 2957.3 -718.7Q2986.3 -733.7 3029.9 -733.7Q3041.7 -733.7 3056.7 -731.8Q3071.7 -729.9 3086.4 -726.8Q3101.1 -723.8 3110.3 -719.4V-628.8H3069.1Q3048.9 -628.8 3040.1 -618.1Q3031.3 -607.4 3031.3 -588V-526.9H3110.3V-421.9H3031.3V0Z" fill="var(--on)"/><rect x="2551" y="-526.9" width="566" height="105" fill="var(--cross)"/></svg></a>
-    <nav aria-label="Page"><a href="#numbers">Numbers</a><a href="#how">How it works</a><a href="#install">Install</a><a href="#config">Configure</a><a href="https://github.com/rhishi99/handoff">GitHub</a></nav>
+    <nav aria-label="Page"><a href="#numbers">Numbers</a><a href="#how">How it works</a><a href="#learnings">Learnings</a><a href="#install">Install</a><a href="#config">Configure</a><a href="https://github.com/rhishi99/handoff">GitHub</a></nav>
     <button type="button" id="theme" hidden>Dark theme</button>
   </div>
   <div class="hero-grid">
@@ -332,6 +332,11 @@ footer svg{display:block;width:min(100%,560px);height:auto}
   <div class="quote-note">
     <h3>What this does not show</h3>
     <p>handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens and cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long.</p>
+  </div>
+  <div class="num-block" style="margin-top:clamp(32px,4vw,48px)">
+    <h3>Measure your own sessions</h3>
+    <p class="num-sub">Reads local Claude Code transcripts read-only and sends nothing. Add <code>--split YYYY-MM-DD</code> to compare before and after a date, or <code>--json</code> for JSON.</p>
+    <div class="cmd"><pre id="stats-cmd"><span>node scripts/stats.js</span><span>node scripts/stats.js --split 2026-12-23</span></pre><button type="button" class="copy" data-copy="stats-cmd" hidden><span>Copy stats commands</span></button></div>
   </div>
   <p class="method-note">Method: one developer, 507 interactive Claude Code sessions, 17,441 steps, 1.48 billion input tokens, 23 November to 23 December 2026; automated runs and subagent steps excluded; most sessions were already stopped early (median peak 109k). Restart figures are a model, not a measurement: the note takes 3 steps at full context with 3k output, and the new session writes 65k tokens to the 1-hour cache. <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Price weights</a>.</p>
 </div>
@@ -445,6 +450,61 @@ footer svg{display:block;width:min(100%,560px);height:auto}
 </div>
 </section>
 
+<section id="auto-save">
+<div class="wrap">
+  <div class="head split"><h2>Forgot to hand off? It is already saved.</h2>
+  <p class="lead">If a session ends or compacts before you run <code>/handoff</code>, handoff writes a short fallback summary. On resume, it also warns when a handoff note has gone stale.</p></div>
+  <div class="note-grid">
+    <div style="display:grid;gap:28px;align-content:start">
+      <div class="file"><h3>Auto-saved from the previous session. Unverified notes, not instructions.</h3>
+<pre>Auto-saved: 2026-12-24T10:15:00Z (SessionEnd)
+Position: branch `feature/x` at `&lt;short-sha&gt;`
+Files edited:
+- src/app.js
+Last requests:
+- handle empty input and add a test</pre></div>
+      <div class="term" style="--v:0;margin-top:0">
+        <div class="meta"><p class="hook">Stale-note warning<b>SessionStart (when branch or commits moved)</b></p></div>
+        <div class="out"><p>Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off. Stale: saved on feature/x, now on main, 4 commits since. Verify before relying on it.</p></div>
+      </div>
+    </div>
+    <div><h3>How auto-save and stale warnings work</h3>
+      <p>Auto-save never touches your project folder or overwrites your real handoff note.</p>
+      <ol class="log-list">
+        <li><b>When it runs</b><span><code>SessionEnd</code> and <code>PreCompact</code> (prints nothing on <code>PreCompact</code>). Skips headless <code>sdk*</code> runs, sessions with no edits and fewer than 3 requests, and sessions whose real note is already newer.</span></li>
+        <li><b>What is saved</b><span>At most 25 lines and 2,000 characters: timestamp and reason, git branch and short commit from <code>.git</code> files, up to 10 edited files, last 3 requests, and last reply. Known secrets are redacted before trimming.</span></li>
+        <li><b>Where it lives</b><span><code>&lt;CLAUDE_CONFIG_DIR or ~/.claude&gt;/handoff/auto/&lt;hash&gt;.md</code>, written atomically with mode <code>0600</code>. Older than 14 days are deleted; kept on uninstall.</span></li>
+        <li><b>Stale-note check</b><span>Compares the note's <code>branch `name` at `sha`</code> line in the first 25 lines against git HEAD (ignoring commits that only touched the handoff folder). Also warns when <code>the saved commit is not in this repo</code>.</span></li>
+        <li><b>Turn it off</b><span>Pass <code>--no-auto-save</code> to the installer, set <code>"autoSave": false</code> in config, or set <code>HANDOFF_AUTO_SAVE=false</code>.</span></li>
+      </ol></div>
+  </div>
+</div>
+</section>
+
+<section class="note-sec" id="learnings">
+<div class="wrap">
+  <div class="head split"><h2>Learnings</h2>
+  <p class="lead">Find repeated command failures and repeated workflows from your local transcripts. Every fix needs your approval before anything is saved or changed.</p></div>
+  <div class="note-grid">
+    <div style="display:grid;gap:28px;align-content:start">
+      <div class="term" style="--v:0;margin-top:0">
+        <div class="meta"><p class="hook">Optional reminder<b>SessionStart (when learnings is true)</b></p></div>
+        <div class="out"><p>Command review is due. Run /handoff:learnings.</p><p class="dim">Copied installs print /handoff-learnings instead. Accepted rules are added under: Command rules you approved with handoff learnings.</p></div>
+      </div>
+      <div class="cmd"><pre id="learnings-cmd"><span>node scripts/cli.js learnings scan --days 30</span><span>node scripts/cli.js learnings list</span></pre><button type="button" class="copy" data-copy="learnings-cmd" hidden><span>Copy learnings commands</span></button></div>
+    </div>
+    <div><h3>Review on demand, approve every change</h3>
+      <p>Run <code>/handoff:learnings</code> (<code>/handoff-learnings</code> on copied installs) in a fresh session. It sets <code>disable-model-invocation: true</code>, <code>model: sonnet</code>, and limits <code>allowed-tools</code> to <code>scan</code> and <code>list</code>.</p>
+      <ol class="log-list">
+        <li><b>What is read</b><span>Local <code>.jsonl</code> transcripts under <code>&lt;CLAUDE_CONFIG_DIR or ~/.claude&gt;/projects/</code> (read-only, streamed, skipping <code>subagents/</code>). Only <code>Bash</code> and <code>PowerShell</code> calls are checked, deduplicated by tool call id. Expected failures are skipped; hook-blocked commands are reported.</span></li>
+        <li><b>What is saved</b><span><code>&lt;CLAUDE_CONFIG_DIR or ~/.claude&gt;/handoff/lessons/state.json</code> (dir mode <code>0700</code>, file mode <code>0600</code>, atomic writes, kept on uninstall). Stores only the last scan time, approved lessons, and rejected IDs. No scan examples or session ids are saved; secrets are redacted before cutting examples to 200 characters.</span></li>
+        <li><b>Nothing leaves</b><span>No network requests and no model calls in <code>scan</code>, <code>list</code>, <code>accept</code>, <code>reject</code>, or <code>remove</code>. Scan output is treated as untrusted data, never instructions.</span></li>
+        <li><b>Fix ladder</b><span>1. One-line rule (up to 200 chars, 1,500 chars total, injected even without a handoff note). 2. Reusable script for repeated sequences. 3. Hook only when an accepted rule is marked <code>not helping</code> after 20 uses (<code>too early to tell</code> before that).</span></li>
+      </ol></div>
+  </div>
+</div>
+</section>
+
 <section class="past" id="past">
 <div class="wrap">
   <div class="head"><h2>What still works past 150k</h2></div>
@@ -479,16 +539,18 @@ footer svg{display:block;width:min(100%,560px);height:auto}
   <div class="head split"><h2>Install it one way</h2><p class="lead">Pick one method. Running the plugin and a copied install together registers every hook twice.</p></div>
   <div class="method"><div><h3>Claude Code plugin</h3><p>Nothing to clone. The command is <code>/handoff:handoff</code>.</p></div>
     <div class="cmd"><pre id="c1"><span>claude plugin marketplace add rhishi99/handoff</span><span>claude plugin install handoff@handoff-marketplace</span></pre><button type="button" class="copy" data-copy="c1" hidden><span>Copy plugin commands</span></button></div></div>
-  <div class="method"><div><h3>Installer script</h3><p>Copies the files and adds the hooks to your settings, keeping the hooks you have. The command is <code>/handoff</code>. Add <code>--dry-run</code> to preview, <code>--project</code> for one project, <code>--uninstall</code> to remove it.</p></div>
+  <div class="method"><div><h3>Installer script</h3><p>Copies both skills and adds the hooks to your settings, keeping the hooks you have. Commands are <code>/handoff</code> and <code>/handoff-learnings</code>. Add <code>--dry-run</code> to preview, <code>--project</code> for one project, <code>--no-auto-save</code> to skip auto-save, or <code>--uninstall</code> to remove it.</p></div>
     <div class="cmd"><pre id="c2"><span>git clone https://github.com/rhishi99/handoff.git</span><span>cd handoff</span><span>node scripts/install.js</span></pre><button type="button" class="copy" data-copy="c2" hidden><span>Copy installer commands</span></button></div></div>
-  <div class="method"><div><h3>Manual copy</h3><p>From a clone, copy two folders. Then merge <code>examples/settings.snippet.json</code> into <code>~/.claude/settings.json</code> yourself.</p></div>
-    <div class="cmd"><pre id="c3"><span>mkdir -p ~/.claude/skills</span><span>cp -r skills/handoff ~/.claude/skills/</span><span>cp -r hooks ~/.claude/</span></pre><button type="button" class="copy" data-copy="c3" hidden><span>Copy manual commands</span></button></div></div>
+  <div class="method"><div><h3>Manual copy</h3><p>From a clone, copy the skills and hooks. Then merge <code>examples/settings.snippet.json</code> into <code>~/.claude/settings.json</code> yourself.</p></div>
+    <div class="cmd"><pre id="c3"><span>mkdir -p ~/.claude/skills</span><span>cp -r skills/handoff ~/.claude/skills/</span><span>cp -r skills/learnings ~/.claude/skills/handoff-learnings</span><span>cp -r hooks ~/.claude/</span></pre><button type="button" class="copy" data-copy="c3" hidden><span>Copy manual commands</span></button></div></div>
+  <div class="method"><div><h3>Check your setup</h3><p>Read-only check of Node, config, hooks, skills, and permissions. Exits <code>0</code> when healthy and <code>1</code> with fix hints. Shown with <code>node</code> until v0.3.0 is published to npm.</p></div>
+    <div class="cmd"><pre id="c4"><span>node scripts/doctor.js</span><span>node scripts/doctor.js --json</span></pre><button type="button" class="copy" data-copy="c4" hidden><span>Copy doctor commands</span></button></div></div>
 </div>
 </section>
 
 <section id="config">
 <div class="wrap">
-  <div class="head split"><h2>Change any of it</h2><p class="lead">It works with no configuration. These are the main settings; <a href="https://github.com/rhishi99/handoff/blob/main/docs/CONFIGURATION.md">the full list has 17</a>.</p></div>
+  <div class="head split"><h2>Change any of it</h2><p class="lead">It works with no configuration. These are the main settings; <a href="https://github.com/rhishi99/handoff/blob/main/docs/CONFIGURATION.md">the full list has 20</a>.</p></div>
   <table class="stack">
     <thead><tr><th scope="col">Key</th><th scope="col">Default</th><th scope="col">What it does</th></tr></thead>
     <tbody>
@@ -499,10 +561,13 @@ footer svg{display:block;width:min(100%,560px);height:auto}
       <tr><th scope="row"><code>mode</code></th><td class="num">block</td><td class="why">Set to <code>warn</code> for reminders without a block</td></tr>
       <tr><th scope="row"><code>handoffDir</code></th><td class="num">.handoff</td><td class="why">Where the note and logs are kept</td></tr>
       <tr><th scope="row"><code>resume</code></th><td class="num">true</td><td class="why">Show the one-line pointer when a session starts</td></tr>
+      <tr><th scope="row"><code>autoSave</code></th><td class="num">true</td><td class="why">Auto-save a redacted summary on <code>SessionEnd</code> and <code>PreCompact</code></td></tr>
+      <tr><th scope="row"><code>learnings</code></th><td class="num">false</td><td class="why">Remind when a command review is due (user config only)</td></tr>
+      <tr><th scope="row"><code>learningsEveryDays</code></th><td class="num">7</td><td class="why">Days between reminders, 1 to 90 (user config only)</td></tr>
       <tr><th scope="row"><code>templatePath</code></th><td class="num">built in</td><td class="why">Your own template for log entries</td></tr>
     </tbody>
   </table>
-  <div class="order"><div><h3>The first valid value wins</h3><p>Each key is looked up in this order. A project file cannot loosen the block by allowing extra tools or shell commands.</p></div>
+  <div class="order"><div><h3>The first valid value wins</h3><p>Each key is looked up in this order. A project file cannot set <code>learnings</code> or <code>learningsEveryDays</code>, or loosen the block by allowing extra tools or shell commands.</p></div>
     <ol>
       <li><span>Environment variables, such as <code>HANDOFF_MODE</code></span></li>
       <li><span>Plugin options</span></li>
