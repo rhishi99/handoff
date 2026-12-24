@@ -391,7 +391,7 @@ function hasAnyShellOperator(raw) {
   return quote !== null;
 }
 
-function getAllowedCheckNoteRoots() {
+function getAllowedSkillScriptRoots() {
   const roots = [
     path.resolve(__dirname, ".."),
   ];
@@ -408,15 +408,15 @@ function getAllowedCheckNoteRoots() {
   return roots;
 }
 
-function isAllowedCheckNoteScript(scriptArg, config) {
+function isAllowedSkillScript(scriptArg, scriptName, config) {
   if (!scriptArg || typeof scriptArg !== "string") return false;
   if (scriptArg.includes("$") || scriptArg.includes("`") || /%[^%]+%/.test(scriptArg)) {
     return false;
   }
-  const rel = path.join("skills", "handoff", "scripts", "check-note.js");
+  const rel = path.join("skills", "handoff", "scripts", scriptName);
   const candidate = path.resolve(config.projectRoot, scriptArg);
   const candidateNorm = normCase(candidate);
-  const roots = getAllowedCheckNoteRoots();
+  const roots = getAllowedSkillScriptRoots();
 
   try {
     if (fs.existsSync(candidate)) {
@@ -440,27 +440,36 @@ function isAllowedCheckNoteScript(scriptArg, config) {
   return roots.some((root) => normCase(path.resolve(root, rel)) === candidateNorm);
 }
 
-function isAllowedCheckNoteCommand(rawCommand, config) {
+function isAllowedSkillScriptCommand(rawCommand, config) {
   if (hasAnyShellOperator(rawCommand)) return false;
   const parsed = parseSegment(rawCommand.trim(), config);
-  if (!parsed || parsed.argv.length < 3) return false;
+  if (!parsed || parsed.argv.length < 2) return false;
 
   const cmd = parsed.argv[0].toLowerCase();
   if (cmd !== "node" && cmd !== "node.exe") return false;
 
-  if (!isAllowedCheckNoteScript(parsed.argv[1], config)) return false;
+  const scriptArg = parsed.argv[1];
+  const extraArgs = parsed.argv.slice(2);
 
-  const targets = parsed.argv.slice(2);
-  return targets.every((arg) => {
-    if (!arg || arg.startsWith("-")) return false;
-    if (arg.includes("$") || arg.includes("`") || /%[^%]+%/.test(arg)) return false;
-    return isAllowedHandoffPath(arg, config);
-  });
+  if (isAllowedSkillScript(scriptArg, "loose-ends.js", config)) {
+    return extraArgs.length === 0;
+  }
+
+  if (isAllowedSkillScript(scriptArg, "check-note.js", config)) {
+    if (extraArgs.length === 0) return false;
+    return extraArgs.every((arg) => {
+      if (!arg || arg.startsWith("-")) return false;
+      if (arg.includes("$") || arg.includes("`") || /%[^%]+%/.test(arg)) return false;
+      return isAllowedHandoffPath(arg, config);
+    });
+  }
+
+  return false;
 }
 
 function isSafeShellCommand(rawCommand, config) {
   if (typeof rawCommand !== "string" || !rawCommand.trim()) return false;
-  if (isAllowedCheckNoteCommand(rawCommand, config)) return true;
+  if (isAllowedSkillScriptCommand(rawCommand, config)) return true;
   const segments = splitSafeSegments(rawCommand);
   if (!segments || segments.length === 0) return false;
 
