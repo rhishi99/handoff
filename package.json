@@ -1,7 +1,29 @@
 {
   "name": "@rhishi99/handoff",
   "version": "0.3.0",
-  "description": "Session handoff skill, auto-save net, Learnings command review, token guard, stats, and doctor for Claude Code",
+  "description": "Claude Code plugin for session handoff: warns at 100k context tokens, blocks tool calls at 150k, auto-saves a note, and resumes the next session from it.",
+  "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "claude-code-hooks",
+    "claude-code-skills",
+    "claude",
+    "session-handoff",
+    "handoff",
+    "context-window",
+    "context-management",
+    "token-usage",
+    "session-management",
+    "agent-memory",
+    "ai-agents",
+    "developer-tools",
+    "cli"
+  ],
+  "homepage": "https://rhishi99.github.io/handoff/",
+  "bugs": {
+    "url": "https://github.com/rhishi99/handoff/issues"
+  },
+  "author": "rhishi99 (https://github.com/rhishi99)",
   "license": "MIT",
   "repository": {
     "type": "git",
