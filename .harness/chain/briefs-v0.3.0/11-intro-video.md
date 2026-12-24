@@ -7,6 +7,11 @@ Look at these first: `site/social-preview.png`, `assets/banner.svg`, and a scree
 The video must look like the same product: flat cobalt, condensed Archivo headings, the token bar, the yellow
 CURRENT.md tab. Colours: #2343c9, #ffd23a, #f4f5f8, #0e1433, #11131c. No gradients, glow, stock icons or emoji.
 
+## Start from the existing work
+An earlier unrendered version (v0.1.0 facts, 42 s, 1920x1080) is in `/c/worktrees/handoff-studio-integration/video/`:
+`script.md`, `scenes.json`, `storyboard.html`, `render.py`. Read it, copy what is useful into `media/intro/`, and change it to
+the scenes and sizes below. Never edit that folder. Add what is new since then: auto-save. Where it differs from this task, this task wins.
+
 ## How to build it
 `media/intro/intro.html`: 1280x720, one page, with a global `seek(ms)` that draws any moment exactly (Web Animations
 API with paused animations and `currentTime`). No timers and no random values. Reuse the Archivo font embedded in
