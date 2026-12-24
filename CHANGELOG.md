@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
 ### Added
 
 - Read-only local git loose-ends check (`skills/handoff/scripts/loose-ends.js`), run in Step 1 of `/handoff` and recorded under `Open` when non-empty. Prints at most 10 lines labeled as data (nothing when clean, not a git repo, or `git` is missing): uncommitted file count and up to 5 names, unpushed commits on the current branch or `no upstream`, other local branches with commits not on their upstream or on no remote (count and up to 5 names), stash count, and other dirty worktrees (count). Says so when git fails or hits the time limit, instead of looking clean. Runs local git only with `--no-optional-locks` and `-c core.fsmonitor=false` (2 s per call, 8 s total, always exit `0`), never inside the project working directory, stripping control characters and cutting names to 100 characters.

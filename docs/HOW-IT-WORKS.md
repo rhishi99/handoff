@@ -70,7 +70,7 @@ If you forget to run `/handoff` before a session ends or compacts, `hooks/auto-s
 
 ### How to turn auto-save off
 
-- Pass `--no-auto-save` at install time (`npx @rhishi99/handoff@0.3.0 install --no-auto-save` or `node scripts/install.js --no-auto-save`).
+- Pass `--no-auto-save` at install time (`npx @rhishi99/handoff@0.4.0 install --no-auto-save` or `node scripts/install.js --no-auto-save`).
 - Set `"autoSave": false` in `~/.claude/handoff/config.json` or `.handoff/config.json` (or `auto_save` in plugin `userConfig`).
 - Set `HANDOFF_AUTO_SAVE=false` (`CLAUDE_PLUGIN_OPTION_AUTO_SAVE=false`).
 - Setting `enabled` to `false` disables all hooks, including auto-save.
@@ -81,7 +81,7 @@ If you forget to run `/handoff` before a session ends or compacts, `hooks/auto-s
 
 ```bash
 node scripts/stats.js
-# or: npx @rhishi99/handoff@0.3.0 stats
+# or: npx @rhishi99/handoff@0.4.0 stats
 ```
 
 Add `--split YYYY-MM-DD` to compare sessions started before and from a date, or `--json` for JSON output. It runs locally, reads your transcripts read-only, and sends nothing over the network.
@@ -95,7 +95,7 @@ Add `--split YYYY-MM-DD` to compare sessions started before and from a date, or 
 
 ```bash
 node scripts/doctor.js
-# or: npx @rhishi99/handoff@0.3.0 doctor
+# or: npx @rhishi99/handoff@0.4.0 doctor
 ```
 
 Read-only check of Node version, effective config (each key's value and source), hook wiring, skills, and directory permissions. Add `--json` for JSON or `--project <dir>` for a specific project directory.

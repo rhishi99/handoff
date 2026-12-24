@@ -60,8 +60,8 @@ claude plugin install handoff@handoff-marketplace
 <summary><strong>Install via npm or a repo clone instead</strong></summary>
 
 ```bash
-npx @rhishi99/handoff@0.3.0 install
-# or global: npm install -g @rhishi99/handoff@0.3.0 && handoff install
+npx @rhishi99/handoff@0.4.0 install
+# or global: npm install -g @rhishi99/handoff@0.4.0 && handoff install
 # or clone:  node scripts/install.js
 ```
 

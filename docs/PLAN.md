@@ -86,5 +86,9 @@ Released on 2026-12-24. Tasks and design: `docs/plans/v0.2.0.md`.
 
 ## v0.3.0 - learnings
 
-Current work, built by the agy chain (owner, 2026-12-24). Tasks and design: `docs/plans/v0.3.0.md`. Owner decision on 2026-12-24: every learned fix needs the
+Released on 2026-12-24. Tasks and design: `docs/plans/v0.3.0.md`. Owner decision on 2026-12-24: every learned fix needs the
 user's approval, through the slash command `/handoff:learnings`.
+
+## v0.4.0 - git loose ends
+
+`/handoff` checks local git for uncommitted files, unpushed commits, stashes and dirty worktrees before it writes the note.
