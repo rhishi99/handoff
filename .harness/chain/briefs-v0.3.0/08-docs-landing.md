@@ -44,7 +44,7 @@ Colours: brand #2343c9, accent #ffd23a, paper #f4f5f8, ink #0e1433, night #11131
 GitHub light and dark themes.
 
 ## 4. Preview
-Write screenshots and any helper scripts to `C:/Users/HP/.claude/detached/handoff-docs-preview/`, never into
+Write screenshots and any helper scripts to `~/.claude/detached/handoff-docs-preview/`, never into
 the repo. Use playwright with `C:/Program Files/Google/Chrome/Application/chrome.exe`.
 - `site-desktop.png` (1280 wide, full page), `site-mobile.png` (390 wide, full page).
 - `readme-light.png`, `readme-dark.png`: the README rendered as close to GitHub as you can.

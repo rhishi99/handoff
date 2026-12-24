@@ -35,5 +35,5 @@ Text stays on screen long enough to read (about 3 words per second) and is at le
 - Keep `assets/terminal-demo.svg` if anything still uses it.
 
 Then make a contact sheet, one frame every 2 s with 6 columns, at
-`C:/Users/HP/.claude/detached/handoff-docs-preview/intro-sheet.png`, at most 1200 px wide. Look at it and fix cut-off
+`~/.claude/detached/handoff-docs-preview/intro-sheet.png`, at most 1200 px wide. Look at it and fix cut-off
 or overlapping text, empty frames and wrong strings. Report the size and duration that `ffprobe` gives.

@@ -28,5 +28,5 @@ Move long detail to `docs/HOW-IT-WORKS.md` (hooks, gate, auto-save storage and s
 `tests/packaging.test.js` pins strings and links: keep them all; use `<details>` where needed. Do not edit that file's
 assertions. Do not add savings claims, testimonials, star counts, emoji, or any donation link.
 
-Preview: `C:/Users/HP/.claude/detached/handoff-docs-preview/render_preview.py` made the old one. Write new
+Preview: `~/.claude/detached/handoff-docs-preview/render_preview.py` made the old one. Write new
 `readme-light.png` and `readme-dark.png` in that folder, look at them, and fix what is broken.
