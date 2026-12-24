@@ -646,3 +646,52 @@ test("resume-pointer attaches newer auto note in additionalContext only when sou
     fs.rmSync(cfgDir, { recursive: true, force: true });
   }
 });
+
+test("last requests hold only what the user typed, not notifications or command noise", () => {
+  const dir = makeTmp();
+  try {
+    const projectDir = path.join(dir, "project");
+    const configDir = path.join(dir, "config");
+    fs.mkdirSync(projectDir, { recursive: true });
+    const transcript = path.join(dir, "t.jsonl");
+    const typed = { ...userLine("fix the login bug"), origin: { kind: "human" } };
+    const notified = { ...userLine("NOISE_ORIGIN finished"), origin: { kind: "task-notification" } };
+    const compacted = { ...userLine("NOISE_COMPACT summary"), isCompactSummary: true };
+    writeTranscript(transcript, [
+      typed,
+      assistantEditLine("Edit", path.join(projectDir, "a.js")),
+      userLine("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the auth module</command-args>"),
+      userLine("<div> is not centred, please fix"),
+      notified,
+      compacted,
+      userLine("<task-notification> NOISE_TASK </task-notification>"),
+      userLine("<local-command-stdout>NOISE_STDOUT</local-command-stdout>"),
+      userLine("[Request interrupted by user]"),
+      userLine("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"),
+    ]);
+    runAutoSave({ cwd: projectDir, transcript_path: transcript, hook_event_name: "SessionEnd" }, { configDir });
+    const note = fs.readFileSync(autoNotePathFor(configDir, projectDir), "utf8");
+    assert.match(note, /- fix the login bug\n- \/review the auth module\n- <div> is not centred, please fix\n/);
+    assert.doesNotMatch(note, /NOISE|interrupted|\/clear|command-/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resume-pointer ignores auto notes older than 14 days", () => {
+  const dir = makeTmp();
+  try {
+    const projectDir = path.join(dir, "project");
+    const configDir = path.join(dir, "config");
+    fs.mkdirSync(projectDir, { recursive: true });
+    const notePath = autoNotePathFor(configDir, projectDir);
+    fs.mkdirSync(path.dirname(notePath), { recursive: true });
+    fs.writeFileSync(notePath, "Auto-saved: old\n");
+    assert.ok(runResume(projectDir, { configDir, source: "startup" }));
+    const old = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(notePath, old, old);
+    assert.equal(runResume(projectDir, { configDir, source: "startup" }), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

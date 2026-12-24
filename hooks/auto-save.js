@@ -13,6 +13,8 @@ const MAX_FILE_CHARS = 160;
 const MAX_NOTE_LINES = 25;
 const MAX_NOTE_CHARS = 2000;
 const AUTO_NOTE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const NOT_TYPED_RE =
+  /^\s*(?:<(?:task-notification|local-command-[a-z]+|bash-(?:input|stdout|stderr)|system-reminder)\b|\[Request interrupted by user)/;
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
 function safeSingleLine(text) {
@@ -177,6 +179,16 @@ function extractUserText(content) {
   return parts.length > 0 ? parts.join("\n") : null;
 }
 
+// Claude Code stores notifications, command output and summaries as user messages too.
+function typedRequest(entry, text) {
+  const kind = entry.origin && entry.origin.kind;
+  if ((kind && kind !== "human") || entry.isCompactSummary === true || NOT_TYPED_RE.test(text)) return null;
+  if (!/^\s*<command-(?:name|message)>/.test(text)) return text;
+  const name = /<command-name>([^<]*)<\/command-name>/.exec(text);
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
+  return name && args && args[1].trim() ? `${name[1].trim()} ${args[1].trim()}` : null;
+}
+
 function toDisplayFilePath(rawPath, projectRoot) {
   const abs = path.resolve(projectRoot, rawPath);
   const rel = path.relative(projectRoot, abs);
@@ -209,7 +221,8 @@ function parseTranscript(lines, config, isInsideDir) {
     if (!msg || typeof msg !== "object") continue;
 
     if (entry.type === "user") {
-      const text = extractUserText(msg.content);
+      const raw = extractUserText(msg.content);
+      const text = raw && typedRequest(entry, raw);
       if (!text) continue;
       userRequests.push(text);
       if (ts !== null && (lastRequestTs === null || ts > lastRequestTs)) {
