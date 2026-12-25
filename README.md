@@ -27,9 +27,9 @@
 
 <p align="center">
   <a href="https://rhishi99.github.io/handoff/intro.mp4">
-    <img src="assets/intro.gif" alt="42-second animated intro to handoff. Problem: long sessions cost more because each reply re-reads the whole chat, and new sessions forget everything. Step 1: it reminds you at 100k and 130k tokens and pauses new work at 150k. Step 2: /handoff:handoff writes a short note with what is done, what did not work, and what is next. Step 3: the next session starts from the note. It also saves a backup note, lists uncommitted files and unpushed commits, and finds commands that keep failing. Ends with the two plugin install commands." width="800">
+    <img src="assets/intro.gif" alt="47-second animated intro to handoff. Every reply re-reads your whole chat, so long chats use more and more tokens, but a new chat forgets everything. handoff reminds you at 100k and 130k tokens and pauses new work at 150k. One command, /handoff:handoff, writes a short note: what is done, what did not work, and what is next. The new chat starts from that note. If you forget, a backup note is saved. Ends with the two plugin install commands." width="800">
   </a><br>
-  <sub>42-second animated intro. Click to watch the MP4 with music.</sub>
+  <sub>47-second animated intro. Click to watch the MP4 with sound.</sub>
 </p>
 
 ## The problem

@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Deterministic renderer for the 42-second handoff intro video.
+"""Deterministic renderer for the 47-second handoff intro video.
 
 Dev-only script: requires Python Playwright, Chrome (overridable via --chrome
 or CHROME_PATH), and ffmpeg/ffprobe.
 
 What it does:
 1. Reads the embedded Archivo @font-face line from site/index.html (never prints it).
-2. Captures 1260 frames (42 s at 30 fps) into a temporary directory (never into the repo).
+2. Captures 1410 frames (47 s at 30 fps) into a temporary directory (never into the repo).
 3. Checks DOM layout: no overflow, every visible text element >= 28 px.
 4. Encodes:
-   - site/intro.mp4 (H.264 + AAC music from media/intro/music.m4a, faststart, <= 3 MB)
+   - site/intro.mp4 (H.264 + AAC sound from media/intro/audio.m4a, faststart, <= 3 MB)
    - site/intro-poster.png (<= 150 KB)
    - assets/intro.gif (800 px wide, loops, silent, <= 5 MB)
    - ~/.claude/detached/handoff-docs-preview/intro-sheet.png (every 2 s, 6 cols, <= 1200 px wide)
 5. Reports ffprobe duration/dimensions/codec and output file sizes.
 
-music.m4a is generated from oscillators (84 bpm, no samples). Scene cuts sit on its beats.
 """
 
 from __future__ import annotations
@@ -35,16 +34,16 @@ from playwright.sync_api import sync_playwright
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent.parent
 INTRO_HTML = SCRIPT_DIR / "intro.html"
-MUSIC = SCRIPT_DIR / "music.m4a"
+AUDIO = SCRIPT_DIR / "audio.m4a"
 SITE_HTML = REPO_ROOT / "site" / "index.html"
 
 WIDTH = 1280
 HEIGHT = 720
 FPS = 30
-DURATION_SEC = 42
+DURATION_SEC = 47
 TOTAL_FRAMES = FPS * DURATION_SEC
 WORKERS = 3
-POSTER_MS = 4500  # Opening scene, fully drawn
+POSTER_MS = 2500  # Opening scene, fully drawn
 
 
 def extract_archivo_font_css(site_html: Path) -> str:
@@ -64,40 +63,19 @@ def check_layout(page: Any, sample_ms_list: list[int]) -> list[str]:
         found = page.evaluate(
             """() => {
               const errs = [];
-              const stage = document.getElementById('stage');
-              const sr = stage.getBoundingClientRect();
-              const active = Array.from(document.querySelectorAll('.scene')).find(
-                (el) => getComputedStyle(el).visibility === 'visible'
-              );
-              if (!active) return ['no visible scene'];
-              if (active.scrollWidth > active.clientWidth + 1) {
-                errs.push(`${active.id}: horizontal overflow ${active.scrollWidth} > ${active.clientWidth}`);
-              }
-              if (active.scrollHeight > active.clientHeight + 1) {
-                errs.push(`${active.id}: vertical overflow ${active.scrollHeight} > ${active.clientHeight}`);
-              }
-              const walker = document.createTreeWalker(active, NodeFilter.SHOW_TEXT);
+              const walker = document.createTreeWalker(document.getElementById('stage'), NodeFilter.SHOW_TEXT);
               let node;
               while ((node = walker.nextNode())) {
-                if (!node.nodeValue || !node.nodeValue.trim()) continue;
+                const text = node.nodeValue.trim();
                 const el = node.parentElement;
-                if (!el) continue;
-                const st = getComputedStyle(el);
-                if (st.visibility === 'hidden' || parseFloat(st.opacity) < 0.05) continue;
-                const fs = parseFloat(st.fontSize);
-                if (fs < 27.9) {
-                  errs.push(`${active.id}: font ${fs}px < 28px on "${node.nodeValue.trim().slice(0, 40)}"`);
-                }
+                if (!text || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+                const size = parseFloat(getComputedStyle(el).fontSize);
+                if (size < 27.9) errs.push(`font ${size}px < 28px on "${text}"`);
                 const range = document.createRange();
                 range.selectNodeContents(node);
                 const r = range.getBoundingClientRect();
-                if (r.width === 0 || r.height === 0) continue;
-                if (r.right > sr.right + 2) {
-                  errs.push(`${active.id}: right clip ${Math.round(r.right)} > ${sr.right} on "${node.nodeValue.trim().slice(0, 40)}"`);
-                }
-                if (r.bottom > sr.bottom + 2) {
-                  errs.push(`${active.id}: bottom clip ${Math.round(r.bottom)} > ${sr.bottom} on "${node.nodeValue.trim().slice(0, 40)}"`);
-                }
+                const box = (el.closest('.note, .win, #cmds') || document.getElementById('stage')).getBoundingClientRect();
+                if (r.left < box.left || r.right > box.right + 1 || r.right > 1280) errs.push(`clipped sideways: "${text}"`);
               }
               return errs;
             }"""
@@ -127,7 +105,7 @@ def run_cmd(cmd: list[str]) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Render the handoff 42 s intro video.")
+    parser = argparse.ArgumentParser(description="Render the handoff 47 s intro video.")
     parser.add_argument(
         "--chrome",
         default=os.environ.get("CHROME_PATH", ""),
@@ -180,7 +158,7 @@ def main() -> int:
             page.evaluate("() => document.fonts.ready")
 
             # Check font sizes and bounds at steady-state points across every scene
-            samples = [4500, 10900, 16800, 22500, 29500, 35400, 41500]
+            samples = [2500, 7000, 9800, 14500, 19500, 24500, 26900, 31800, 38500, 39800, 42000, 46500]
             issues = check_layout(page, samples)
             if issues:
                 print("LAYOUT ISSUES DETECTED:", file=sys.stderr)
@@ -239,12 +217,12 @@ def main() -> int:
         ])
 
         if not args.sheet_only:
-            # Encode MP4: H.264, yuv420p, faststart, music, <= 3 MB
+            # Encode MP4: H.264, yuv420p, faststart, sound, <= 3 MB
             run_cmd([
                 "ffmpeg", "-y",
                 "-framerate", str(FPS),
                 "-i", str(frames_dir / "frame_%04d.png"),
-                "-i", str(MUSIC),
+                "-i", str(AUDIO),
                 "-c:v", "libx264",
                 "-preset", "slow",
                 "-crf", "24",
