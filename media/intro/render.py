@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Deterministic renderer for the 47-second handoff intro video.
+"""Deterministic renderer for the 59-second handoff intro video.
 
 Dev-only script: requires Python Playwright, Chrome (overridable via --chrome
 or CHROME_PATH), and ffmpeg/ffprobe.
 
 What it does:
 1. Reads the embedded Archivo @font-face line from site/index.html (never prints it).
-2. Captures 1410 frames (47 s at 30 fps) into a temporary directory (never into the repo).
+2. Captures 1770 frames (59 s at 30 fps) into a temporary directory (never into the repo).
 3. Checks DOM layout: no overflow, every visible text element >= 28 px.
 4. Encodes:
    - site/intro.mp4 (H.264 + AAC sound from media/intro/audio.m4a, faststart, <= 3 MB)
@@ -40,7 +40,7 @@ SITE_HTML = REPO_ROOT / "site" / "index.html"
 WIDTH = 1280
 HEIGHT = 720
 FPS = 30
-DURATION_SEC = 47
+DURATION_SEC = 59
 TOTAL_FRAMES = FPS * DURATION_SEC
 WORKERS = 3
 POSTER_MS = 2500  # Opening scene, fully drawn
@@ -105,7 +105,7 @@ def run_cmd(cmd: list[str]) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Render the handoff 47 s intro video.")
+    parser = argparse.ArgumentParser(description="Render the handoff 59 s intro video.")
     parser.add_argument(
         "--chrome",
         default=os.environ.get("CHROME_PATH", ""),
@@ -158,7 +158,7 @@ def main() -> int:
             page.evaluate("() => document.fonts.ready")
 
             # Check font sizes and bounds at steady-state points across every scene
-            samples = [2500, 7000, 9800, 14500, 19500, 24500, 26900, 31800, 38500, 39800, 42000, 46500]
+            samples = [2500, 8500, 13200, 16800, 20100, 25500, 31500, 34300, 41200, 48000, 49100, 52500, 58500]
             issues = check_layout(page, samples)
             if issues:
                 print("LAYOUT ISSUES DETECTED:", file=sys.stderr)
@@ -206,12 +206,12 @@ def main() -> int:
                 str(poster_out),
             ])
 
-        # Build contact sheet: 6 columns x 4 rows, <= 1200 px wide (6 * 200 = 1200)
+        # Build contact sheet: 6 columns x 5 rows, <= 1200 px wide (6 * 200 = 1200)
         run_cmd([
             "ffmpeg", "-y",
             "-framerate", "1",
             "-i", str(sheet_dir / "s_%02d.png"),
-            "-vf", "scale=200:-1,tile=6x4",
+            "-vf", "scale=200:-1,tile=6x5",
             "-frames:v", "1",
             str(sheet_out),
         ])

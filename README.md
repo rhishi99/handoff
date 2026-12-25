@@ -27,9 +27,9 @@
 
 <p align="center">
   <a href="https://rhishi99.github.io/handoff/intro.mp4">
-    <img src="assets/intro.gif" alt="47-second animated intro to handoff. Every reply re-reads your whole chat, so long chats use more and more tokens, but a new chat forgets everything. handoff reminds you at 100k and 130k tokens and pauses new work at 150k. One command, /handoff:handoff, writes a short note: what is done, what did not work, and what is next. The new chat starts from that note. If you forget, a backup note is saved. Ends with the two plugin install commands." width="800">
+    <img src="assets/intro.gif" alt="59-second animated intro to handoff. Every reply re-reads your whole chat, so long chats use more and more tokens, but a new chat forgets everything and you explain it all again. handoff reminds you at 100k and 130k tokens and pauses new work at 150k. One command, /handoff:handoff, writes a short note: what is done, what did not work, and what is next. The new chat starts from that note. If you forget, a backup note is saved and your next chat gets it. Ends with the two plugin install commands." width="800">
   </a><br>
-  <sub>47-second animated intro. Click to watch the MP4 with sound.</sub>
+  <sub>59-second animated intro. Click to watch the MP4 with sound.</sub>
 </p>
 
 ## The problem
