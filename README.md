@@ -26,10 +26,10 @@
 </p>
 
 <p align="center">
-  <a href="https://rhishi99.github.io/handoff/intro.mp4">
-    <img src="assets/intro.gif" alt="Intro video for handoff. Every reply reads the whole chat again, so long chats use up limits faster. A real Claude Code session passes 100k, 130k and 150k tokens, handoff warns and then pauses new work, Claude writes a note, and a new chat carries on from it." width="800">
+  <a href="https://rhishi99.github.io/handoff/quick-start.mp4">
+    <img src="assets/intro.gif" alt="Quick start video for handoff. Two install commands, then a real Claude Code session, sped up. The context bar fills past 100k, 130k and 150k tokens, handoff warns and then pauses new work, Claude writes a note, and a new chat carries on from it." width="800">
   </a><br>
-  <sub>Intro video. Click to watch the MP4 with sound.</sub>
+  <sub>Quick start in 46 seconds. Click to watch with sound, or see the <a href="https://rhishi99.github.io/handoff/#intro">full video</a>.</sub>
 </p>
 
 ## The problem
