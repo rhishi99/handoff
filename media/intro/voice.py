@@ -14,29 +14,35 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-SECONDS = 79
+SECONDS = 108
 RATE = 24000
 # (start ms, line). Times match the scenes in intro.html.
 LINES = [
-    (500, "Long AI chats get heavy. New ones forget everything."),
-    (5000, "Every time your agent replies, it reads the whole chat again."),
-    (9400, "So the longer you work, the more each reply has to read."),
-    (14600, "Start a new chat, and you explain it all over again."),
-    (20200, "Handoff takes care of that, automatically."),
-    (23000, "There's no command to type."),
-    (26200, "At one hundred thousand tokens, it tells your agent to finish the step."),
-    (30900, "At one thirty, to start nothing new."),
-    (33900, "At one fifty, it pauses new work, and your agent writes a note."),
-    (38600, "What's done."),
-    (40200, "What didn't work."),
-    (41900, "And what's next."),
-    (44400, "Open a new chat, and it's pointed straight to that note."),
-    (48600, "So it won't repeat the fix that failed."),
-    (52600, "Closed early? A backup was already saved."),
-    (56800, "Handoff also spots unsaved git work, flags old notes, and finds commands that keep failing."),
-    (64400, "The note works in Codex, Gemini, Antigravity, Cursor, Copilot, and OpenCode too."),
-    (71500, "It's free, and installs with two commands."),
-    (74500, "Then open a new chat, and keep going."),
+    (400, "Are you using up your hourly and weekly AI credits fast?"),
+    (4700, "Do you know what causes it?"),
+    (8200, "Every time your agent replies, it reads the whole chat again."),
+    (12700, "So the longer you work, the more each reply has to read."),
+    (16700, "The biggest chats read over four times as much, at every step."),
+    (21700, "In one study, that re-reading made up almost ninety-five percent of all tokens."),
+    (29600, "Handoff takes care of that, automatically."),
+    (32400, "There's no command to type."),
+    (35600, "This is a real Claude Code session, sped up."),
+    (39000, "Before you type anything, it points to your last note."),
+    (43200, "You ask for work, and the chat fills up."),
+    (48400, "Seventy-four thousand tokens, after one fix."),
+    (53300, "Past one hundred thousand, it tells Claude to finish the step."),
+    (58300, "So Claude saves a note, on its own."),
+    (62700, "Past one thirty, start nothing new."),
+    (67200, "Past one fifty, new work is blocked."),
+    (71200, "Even opening a file."),
+    (73800, "And the note is ready for the next chat."),
+    (78000, "Open a new chat, and it's pointed straight to that note."),
+    (82500, "Just say continue."),
+    (84700, "It reads the note, and picks up the next task."),
+    (89700, "The note works in Codex, Gemini, Antigravity, Cursor, Copilot, and OpenCode too."),
+    (95800, "Codex gets the warnings and the pause as well."),
+    (100500, "It's free, and installs with two commands."),
+    (103500, "Then open a new chat, and keep going."),
 ]
 
 
