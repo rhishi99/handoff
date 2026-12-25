@@ -325,6 +325,53 @@ function listAntigravityHandlers(data) {
   return entries;
 }
 
+function mergeCopilotHooks(data, eventDefs, cmd, makeHandlerFn, matchFn) {
+  if (data.version === undefined) data.version = 1;
+  if (!isPlainObject(data.hooks)) data.hooks = {};
+  for (const { event, timeout } of eventDefs) {
+    const nextHandler = makeHandlerFn(cmd, timeout);
+    const arr = Array.isArray(data.hooks[event]) ? data.hooks[event] : [];
+    const idx = arr.findIndex((h) => matchFn(h));
+    if (idx !== -1) {
+      arr[idx] = nextHandler;
+    } else {
+      arr.push(nextHandler);
+    }
+    data.hooks[event] = arr;
+  }
+}
+
+function removeCopilotHooks(data, matchFn, onlyEvents = null) {
+  if (!isPlainObject(data.hooks)) return false;
+  const targetEvents = onlyEvents ? new Set(onlyEvents) : null;
+  let changed = false;
+  for (const ev of Object.keys(data.hooks)) {
+    if (targetEvents && !targetEvents.has(ev)) continue;
+    if (!Array.isArray(data.hooks[ev])) continue;
+    const remaining = data.hooks[ev].filter((h) => !matchFn(h));
+    if (remaining.length !== data.hooks[ev].length) {
+      changed = true;
+      if (remaining.length > 0) data.hooks[ev] = remaining;
+      else delete data.hooks[ev];
+    }
+  }
+  return changed;
+}
+
+function listCopilotHandlers(data) {
+  const entries = [];
+  if (!isPlainObject(data) || data.disableAllHooks === true || !isPlainObject(data.hooks)) {
+    return entries;
+  }
+  for (const [event, list] of Object.entries(data.hooks)) {
+    if (!Array.isArray(list)) continue;
+    for (const handler of list) {
+      entries.push({ event, handler });
+    }
+  }
+  return entries;
+}
+
 // One entry per agent with a hook adapter. Antigravity and Copilot add one entry each.
 const HOOK_ADAPTERS = Object.freeze({
   codex: Object.freeze({
@@ -425,6 +472,58 @@ const HOOK_ADAPTERS = Object.freeze({
           3,
           0,
           `  - Workspace hooks in ${hooksFile} are blocked in Restricted Mode until the workspace is trusted.`
+        );
+      }
+      return lines;
+    },
+  }),
+  copilot: Object.freeze({
+    agentFile: "copilot.js",
+    globalSkillDir: ".copilot/skills/handoff",
+    hookFileRel: "hooks/handoff.json",
+    docUrl: "https://docs.github.com/en/copilot/reference/hooks-reference",
+    resolveConfigDir({ projectRoot, homeDir, env, isProject }) {
+      if (isProject) return path.join(projectRoot, ".github");
+      const copilotHome = typeof env.COPILOT_HOME === "string" ? env.COPILOT_HOME.trim() : "";
+      return copilotHome ? path.resolve(copilotHome) : path.join(homeDir, ".copilot");
+    },
+    eventGroups: Object.freeze({
+      guard: Object.freeze([]),
+      resume: Object.freeze([
+        Object.freeze({ event: "SessionStart", timeout: 10 }),
+      ]),
+      autoSave: Object.freeze([
+        Object.freeze({ event: "UserPromptSubmit", timeout: 10 }),
+        Object.freeze({ event: "PreCompact", timeout: 10 }),
+        Object.freeze({ event: "SessionEnd", timeout: 10 }),
+      ]),
+    }),
+    makeHandler(cmd, timeout) {
+      return { type: "command", command: cmd, timeoutSec: timeout };
+    },
+    mergeHooks(data, eventDefs, cmd, matchFn) {
+      mergeCopilotHooks(data, eventDefs, cmd, this.makeHandler, matchFn);
+    },
+    removeHooks(data, matchFn, onlyEvents) {
+      return removeCopilotHooks(data, matchFn, onlyEvents);
+    },
+    listHandlers(data) {
+      return listCopilotHandlers(data);
+    },
+    postInstallNotes({ isProject, hooksFile }) {
+      const lines = [
+        "Next steps for Copilot CLI:",
+        "  - Token warnings and the pause limit are not available in Copilot CLI (token count is not verified in hook payloads or events.jsonl).",
+        "  - The resume pointer (SessionStart) and auto-saved note (UserPromptSubmit + PreCompact + SessionEnd) are installed.",
+        "  - On CLI quit, Copilot CLI gives all sessionEnd hooks 1.5 seconds total; on /clear they run in the background.",
+        "  - Start the skill in Copilot CLI by typing /handoff.",
+        `  - Docs: ${this.docUrl}`,
+      ];
+      if (isProject) {
+        lines.splice(
+          4,
+          0,
+          `  - Repository hooks in ${hooksFile} only load when the folder is trusted (or with --trust-folder for one non-interactive run).`
         );
       }
       return lines;
