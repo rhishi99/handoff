@@ -585,3 +585,49 @@ test("a hook event or group with an unexpected shape is reported and left untouc
     }
   }
 });
+
+test("doctor accepts hooks skipped by --no-resume or --no-auto-save and still reports lost ones", () => {
+  for (const agent of ["codex", "copilot", "antigravity"]) {
+    const tmp = makeTempDir();
+    try {
+      const projectDir = path.join(tmp, "my proj");
+      fs.mkdirSync(projectDir, { recursive: true });
+      const env = makeEnv({ CLAUDE_CONFIG_DIR: path.join(tmp, "claude") });
+      const install = (...extra) => {
+        const res = runScript(INSTALL, ["--agent", agent, "--hooks", "--target", projectDir, ...extra], { env });
+        assert.equal(res.status, 0, res.stderr);
+      };
+      const doctor = () =>
+        JSON.parse(runScript(DOCTOR, ["--agent", agent, "--project", projectDir, "--json"], { env }).stdout);
+
+      for (const flags of [["--no-resume"], ["--no-auto-save"], ["--no-resume", "--no-auto-save"]]) {
+        install(...flags);
+        assert.deepEqual(doctor().problems, [], `${agent} ${flags}`);
+      }
+
+      // The suggested fix keeps the opt-outs and names the directory
+      const report = doctor();
+      fs.unlinkSync(report.hooksFile);
+      const [problem] = doctor().problems;
+      assert.equal(
+        problem.fix,
+        `Run "handoff install --agent ${agent} --hooks --target "${projectDir}" --no-resume --no-auto-save".`
+      );
+
+      // A plain re-install forgets the opt-outs, so a lost entry is reported again
+      install();
+      const full = doctor();
+      assert.deepEqual(full.problems, [], agent);
+      fs.unlinkSync(full.hooksFile);
+      fs.writeFileSync(full.hooksFile, "{}");
+      for (const ev of Object.keys(full.events)) {
+        assert.ok(doctor().problems.some((p) => p.message.includes(`entry for ${ev} `)), `${agent} ${ev}`);
+      }
+
+      install("--no-resume", "--uninstall");
+      assert.equal(fs.existsSync(full.installDir), false, `${agent} uninstall leaves nothing behind`);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});

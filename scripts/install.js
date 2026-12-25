@@ -13,6 +13,8 @@ const GUARD_EVENTS = ["UserPromptSubmit", "PostToolUse", "PreToolUse"];
 const RESUME_EVENTS = ["SessionStart"];
 const AUTO_SAVE_EVENTS = ["SessionEnd", "PreCompact"];
 const AGENT_HOOK_NAME = "agent-hook.js";
+// Records --no-resume and --no-auto-save so the doctor does not report those hooks as missing.
+const AGENT_OPTIONS_NAME = "install-options.json";
 const AGENT_SHARED_HOOKS = Object.freeze([
   AGENT_HOOK_NAME,
   GUARD_NAME,
@@ -823,6 +825,7 @@ function handleAgentHooksInstall(opts) {
       removePath(path.join(paths.installDir, rel), opts.dryRun);
     }
     removePath(path.join(paths.installDir, "skills", "handoff"), opts.dryRun);
+    removePath(path.join(paths.installDir, AGENT_OPTIONS_NAME), opts.dryRun);
     pruneEmptyDir(path.join(paths.installDir, "hooks", "agents"), opts.dryRun);
     pruneEmptyDir(path.join(paths.installDir, "hooks"), opts.dryRun);
     pruneEmptyDir(path.join(paths.installDir, "skills"), opts.dryRun);
@@ -845,6 +848,16 @@ function handleAgentHooksInstall(opts) {
   copyDir(path.join(REPO_ROOT, "skills", "handoff"), path.join(paths.installDir, "skills", "handoff"), opts.dryRun);
   for (const rel of scriptFiles) {
     copyFile(path.join(REPO_ROOT, rel), path.join(paths.installDir, rel), opts.dryRun);
+  }
+
+  const optionsFile = path.join(paths.installDir, AGENT_OPTIONS_NAME);
+  if (!opts.noResume && !opts.noAutoSave) {
+    removePath(optionsFile, opts.dryRun);
+  } else if (opts.dryRun) {
+    console.log(`[dry-run] write ${optionsFile}`);
+  } else {
+    const skipped = { noResume: Boolean(opts.noResume), noAutoSave: Boolean(opts.noAutoSave) };
+    fs.writeFileSync(optionsFile, JSON.stringify(skipped) + "\n");
   }
 
   const cmd = makeAgentHookCommand(paths.hookScriptPath, opts.agent);
@@ -930,6 +943,15 @@ function main() {
   const target = resolveTarget(opts);
   const settingsPath = path.join(target, "settings.json");
   const { exists, data: settings } = readSettings(settingsPath);
+  const shapeProblem = findListProblem(
+    settings.hooks,
+    "hooks",
+    [...GUARD_EVENTS, ...RESUME_EVENTS, ...AUTO_SAVE_EVENTS].map((event) => ({ event }))
+  );
+  if (shapeProblem) {
+    console.error(`Refusing to modify ${settingsPath}: ${shapeProblem}`);
+    process.exit(1);
+  }
 
   if (opts.uninstall) {
     removePath(path.join(target, "skills", "handoff"), opts.dryRun);
@@ -1001,6 +1023,7 @@ module.exports = {
   RESUME_NAME,
   AUTO_SAVE_NAME,
   AGENT_HOOK_NAME,
+  AGENT_OPTIONS_NAME,
   GUARD_EVENTS,
   RESUME_EVENTS,
   AUTO_SAVE_EVENTS,

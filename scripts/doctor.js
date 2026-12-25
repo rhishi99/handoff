@@ -10,6 +10,7 @@ const {
   GUARD_NAME,
   RESUME_NAME,
   AUTO_SAVE_NAME,
+  AGENT_OPTIONS_NAME,
   AGENTS,
   VALID_AGENT_NAMES,
   HOOK_ADAPTERS,
@@ -649,9 +650,13 @@ function runAgentDoctor({
     isProject,
   });
   const scope = isProject ? "project" : "global";
-  const fixCmd = isProject
-    ? `handoff install --agent ${agentName} --hooks --project`
-    : `handoff install --agent ${agentName} --hooks`;
+  const skipped = readJsonDiagnostic(path.join(paths.installDir, AGENT_OPTIONS_NAME)).data;
+  const fixCmd = [
+    `handoff install --agent ${agentName} --hooks`,
+    isProject ? `--target "${projectRoot}"` : "",
+    skipped.noResume === true ? "--no-resume" : "",
+    skipped.noAutoSave === true ? "--no-auto-save" : "",
+  ].filter(Boolean).join(" ");
   const problems = [];
 
   const major = Number(String(nodeVersion).split(".")[0]);
@@ -696,8 +701,8 @@ function runAgentDoctor({
 
   const expectedEvents = [
     ...adapter.eventGroups.guard,
-    ...adapter.eventGroups.resume,
-    ...adapter.eventGroups.autoSave,
+    ...(skipped.noResume === true ? [] : adapter.eventGroups.resume),
+    ...(skipped.noAutoSave === true ? [] : adapter.eventGroups.autoSave),
   ].map((def) => def.event);
 
   const events = {};
