@@ -372,10 +372,22 @@ function listCopilotHandlers(data) {
   return entries;
 }
 
+// The merge functions replace a value of the wrong type, which would lose another
+// tool's entry. These name the first such value so the caller can refuse the file.
+function findListProblem(container, prefix, eventDefs) {
+  if (container === undefined) return null;
+  if (!isPlainObject(container)) return `${prefix} must be an object`;
+  const bad = eventDefs.find(
+    ({ event }) => container[event] !== undefined && !Array.isArray(container[event])
+  );
+  return bad ? `${prefix}.${bad.event} must be a list` : null;
+}
+
 // One entry per agent with a hook adapter. Antigravity and Copilot add one entry each.
 const HOOK_ADAPTERS = Object.freeze({
   codex: Object.freeze({
     agentFile: "codex.js",
+    rootKey: "hooks",
     globalSkillDir: ".agents/skills/handoff",
     hookFileRel: "hooks.json",
     docUrl: "https://learn.chatgpt.com/docs/hooks",
@@ -429,6 +441,7 @@ const HOOK_ADAPTERS = Object.freeze({
   }),
   antigravity: Object.freeze({
     agentFile: "antigravity.js",
+    rootKey: ANTIGRAVITY_GROUP,
     globalSkillDir: ".gemini/config/skills/handoff",
     hookFileRel: "hooks.json",
     docUrl: "https://antigravity.google/docs/hooks/",
@@ -479,6 +492,7 @@ const HOOK_ADAPTERS = Object.freeze({
   }),
   copilot: Object.freeze({
     agentFile: "copilot.js",
+    rootKey: "hooks",
     globalSkillDir: ".copilot/skills/handoff",
     hookFileRel: "hooks/handoff.json",
     docUrl: "https://docs.github.com/en/copilot/reference/hooks-reference",
@@ -791,8 +805,13 @@ function handleAgentHooksInstall(opts) {
   const { exists, data: hooksData, raw } = readJsonObjectFile(paths.hooksFile, {
     label: paths.hooksFile,
   });
-  if (exists && hooksData.hooks !== undefined && !isPlainObject(hooksData.hooks)) {
-    console.error(`Refusing to modify invalid hooks field in ${paths.hooksFile}: expected an object`);
+  const shapeProblem = findListProblem(
+    hooksData[adapter.rootKey],
+    adapter.rootKey,
+    Object.values(adapter.eventGroups).flat()
+  );
+  if (shapeProblem) {
+    console.error(`Refusing to modify ${paths.hooksFile}: ${shapeProblem}`);
     process.exit(1);
   }
 

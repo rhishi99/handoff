@@ -554,3 +554,34 @@ test("doctor --agent codex checks skill, scripts, hook entries, and target files
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("a hook event or group with an unexpected shape is reported and left untouched", () => {
+  const foreign = { type: "command", command: "other-tool" };
+  const cases = [
+    { agent: "codex", dir: ".codex", file: "hooks.json", data: { hooks: { PreToolUse: foreign } } },
+    { agent: "copilot", dir: ".github/hooks", file: "handoff.json", data: { version: 1, hooks: { UserPromptSubmit: foreign } } },
+    { agent: "antigravity", dir: ".agents", file: "hooks.json", data: { handoff: { Stop: foreign } } },
+    { agent: "antigravity", dir: ".agents", file: "hooks.json", data: { handoff: [foreign] } },
+  ];
+  for (const { agent, dir, file, data } of cases) {
+    const tmp = makeTempDir();
+    try {
+      const projectDir = path.join(tmp, "proj");
+      const hooksFile = path.join(projectDir, dir, file);
+      fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
+      const raw = JSON.stringify(data);
+      fs.writeFileSync(hooksFile, raw);
+      const env = makeEnv({ CLAUDE_CONFIG_DIR: path.join(tmp, "claude") });
+      for (const extra of [[], ["--uninstall"]]) {
+        const res = runScript(INSTALL, ["--agent", agent, "--hooks", "--target", projectDir, ...extra], { env });
+        assert.notEqual(res.status, 0, `${agent} ${extra}`);
+        assert.match(res.stderr, /Refusing to modify/);
+        assert.equal(fs.readFileSync(hooksFile, "utf8"), raw);
+      }
+      // Refused before anything else is written
+      assert.deepEqual(fs.readdirSync(projectDir), [dir.split("/")[0]]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
