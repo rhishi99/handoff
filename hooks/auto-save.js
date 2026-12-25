@@ -389,7 +389,7 @@ function decide(event, { env = process.env, readSummary } = {}) {
   const { redactSecrets } = require("../skills/handoff/scripts/check-note");
 
   if (!event || typeof event !== "object" || Array.isArray(event)) return null;
-  if (isHeadless(env)) return null;
+  if (event.isHeadless || isHeadless(env)) return null;
 
   const config = loadConfig({ cwd: event.cwd, env });
   if (!config.enabled || !config.autoSave) return null;
@@ -467,4 +467,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { decide, buildNote, parseTranscript, readTranscriptTail };
+module.exports = { decide, buildNote, parseTranscript, readTranscriptTail, toDisplayFilePath };

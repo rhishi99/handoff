@@ -56,6 +56,7 @@ function markAt(n, config) {
 }
 
 const COMPACT_BOUNDARY = Symbol("COMPACT_BOUNDARY");
+const UNKNOWN_TOKENS = Symbol("UNKNOWN_TOKENS");
 
 function inspectTranscriptLine(lineBuf) {
   if (!lineBuf || lineBuf.length === 0) return null;
@@ -75,9 +76,9 @@ function inspectTranscriptLine(lineBuf) {
   }
 }
 
-function lastContextTokens(file) {
+function readTranscriptBackwards(file, inspectLine, { missingValue = 0 } = {}) {
   const size = fs.statSync(file).size;
-  if (size <= 0) return 0;
+  if (size <= 0) return missingValue;
   const fd = fs.openSync(file, "r");
   try {
     let pos = size;
@@ -99,8 +100,9 @@ function lastContextTokens(file) {
         const nl = buf.lastIndexOf(0x0a, end - 1);
         if (nl === -1) {
           if (pos === 0) {
-            const res = inspectTranscriptLine(buf.subarray(0, end));
+            const res = inspectLine(buf.subarray(0, end));
             if (res === COMPACT_BOUNDARY) return 0;
+            if (res === UNKNOWN_TOKENS) return null;
             if (res !== null) return res;
           } else {
             carry = buf.subarray(0, end);
@@ -108,18 +110,23 @@ function lastContextTokens(file) {
           break;
         }
         const line = buf.subarray(nl + 1, end);
-        const res = inspectTranscriptLine(line);
+        const res = inspectLine(line);
         if (res === COMPACT_BOUNDARY) return 0;
+        if (res === UNKNOWN_TOKENS) return null;
         if (res !== null) return res;
         end = nl;
         if (end === 0 && pos > 0) carry = Buffer.alloc(0);
       }
       if (pos === 0) break;
     }
-    return 0;
+    return missingValue;
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function lastContextTokens(file) {
+  return readTranscriptBackwards(file, inspectTranscriptLine, { missingValue: 0 });
 }
 
 // Splits command string into segments on unquoted &&, ||, ;, |, \n.
@@ -467,13 +474,167 @@ function isAllowedSkillScriptCommand(rawCommand, config, env = process.env) {
   return false;
 }
 
-function isSafeShellCommand(rawCommand, config, env = process.env) {
+function normalizeCrossPlatformPath(rawPath) {
+  if (typeof rawPath !== "string") return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed || /[\x00-\x1f]/.test(trimmed)) return null;
+  if (trimmed.split(/[\\/]/).includes("..")) return null;
+  return trimmed.replace(/\\/g, path.sep);
+}
+
+function isAllowedPatchPath(rawPath, config) {
+  const normalized = normalizeCrossPlatformPath(rawPath);
+  if (!normalized) return false;
+  if (normalized.includes("$") || normalized.includes("`") || /%[^%]+%/.test(normalized)) {
+    return false;
+  }
+  return isAllowedHandoffPath(normalized, config);
+}
+
+function isAllowedPatch(patchText, config) {
+  if (typeof patchText !== "string" || !patchText.trim()) return false;
+  const lines = patchText.split(/\r?\n/);
+
+  let start = 0;
+  while (start < lines.length && lines[start].trim() === "") start++;
+  let end = lines.length - 1;
+  while (end >= start && lines[end].trim() === "") end--;
+
+  if (start >= end) return false;
+  if (lines[start] !== "*** Begin Patch" || lines[end] !== "*** End Patch") {
+    return false;
+  }
+
+  let fileCount = 0;
+  let currentOp = null;
+
+  for (let i = start + 1; i < end; i++) {
+    const line = lines[i];
+
+    if (line === "*** Begin Patch" || line === "*** End Patch") return false;
+    if (line.startsWith("*** Delete File:")) return false;
+    if (line.startsWith("*** Move to:")) return false;
+
+    if (line.startsWith("*** Add File:")) {
+      const target = line.slice("*** Add File:".length);
+      if (!isAllowedPatchPath(target, config)) return false;
+      fileCount += 1;
+      currentOp = "add";
+      continue;
+    }
+
+    if (line.startsWith("*** Update File:")) {
+      const target = line.slice("*** Update File:".length);
+      if (!isAllowedPatchPath(target, config)) return false;
+      fileCount += 1;
+      currentOp = "update";
+      continue;
+    }
+
+    if (line === "*** End of File") {
+      if (currentOp !== "update") return false;
+      continue;
+    }
+
+    if (line.startsWith("*** ")) return false;
+
+    if (currentOp === "add") {
+      if (!line.startsWith("+")) return false;
+      continue;
+    }
+
+    if (currentOp === "update") {
+      if (
+        line === "" ||
+        line.startsWith("@@") ||
+        line.startsWith(" ") ||
+        line.startsWith("-") ||
+        line.startsWith("+")
+      ) {
+        continue;
+      }
+      return false;
+    }
+
+    return false;
+  }
+
+  return fileCount > 0;
+}
+
+const SAFE_CAT_FLAGS = new Set([
+  "-n", "-b", "-s", "-v", "-e", "-t", "-u", "-A", "-E", "-T",
+  "--number", "--show-all", "--squeeze-blank",
+]);
+
+const PS_READ_COUNT_FLAGS = new Set(["-totalcount", "-head", "-first", "-tail", "-last"]);
+const PS_READ_PATH_FLAGS = new Set(["-path", "-literalpath"]);
+
+function isAllowedReadFileArg(arg, config) {
+  if (!arg || arg === "-") return false;
+  if (/[<>`$]/.test(arg) || /%[^%]+%/.test(arg)) return false;
+  const normalized = normalizeCrossPlatformPath(arg);
+  if (!normalized) return false;
+  return isAllowedHandoffPath(normalized, config) || isAllowedTemplateReadPath(normalized, config);
+}
+
+function isSafeReadShellArgs(cmd, args, config) {
+  if (!Array.isArray(args) || args.length === 0) return false;
+  let targets = 0;
+  let endOfFlags = false;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (cmd === "cat") {
+      if (!endOfFlags && arg === "--") {
+        endOfFlags = true;
+        continue;
+      }
+      if (!endOfFlags && arg.startsWith("-") && arg !== "-") {
+        if (!SAFE_CAT_FLAGS.has(arg)) return false;
+        continue;
+      }
+      if (!isAllowedReadFileArg(arg, config)) return false;
+      targets += 1;
+      continue;
+    }
+
+    // type or Get-Content
+    const lower = arg.toLowerCase();
+    if (lower === "-raw") continue;
+    if (PS_READ_PATH_FLAGS.has(lower)) {
+      if (i + 1 >= args.length) return false;
+      i += 1;
+      if (!isAllowedReadFileArg(args[i], config)) return false;
+      targets += 1;
+      continue;
+    }
+    if (PS_READ_COUNT_FLAGS.has(lower)) {
+      if (i + 1 >= args.length || !/^\d+$/.test(args[i + 1])) return false;
+      i += 1;
+      continue;
+    }
+    if (lower === "-encoding") {
+      if (i + 1 >= args.length || !/^[a-zA-Z0-9_-]+$/.test(args[i + 1])) return false;
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("-")) return false;
+    if (!isAllowedReadFileArg(arg, config)) return false;
+    targets += 1;
+  }
+
+  return targets > 0;
+}
+
+function isSafeShellCommand(rawCommand, config, env = process.env, opts = {}) {
   if (typeof rawCommand !== "string" || !rawCommand.trim()) return false;
   if (isAllowedSkillScriptCommand(rawCommand, config, env)) return true;
   const segments = splitSafeSegments(rawCommand);
   if (!segments || segments.length === 0) return false;
 
   const extra = new Set((config.extraShell || []).map((s) => s.toLowerCase()));
+  const allowReadShell = Boolean(opts && opts.allowReadShell);
 
   for (const seg of segments) {
     const parsed = parseSegment(seg, config);
@@ -497,6 +658,10 @@ function isSafeShellCommand(rawCommand, config, env = process.env) {
       if (!isSafeMkdirArgs(args, config)) return false;
       continue;
     }
+    if (allowReadShell && (cmd === "cat" || cmd === "type" || cmd === "get-content")) {
+      if (!isSafeReadShellArgs(cmd, args, config)) return false;
+      continue;
+    }
     if (SIMPLE_SHELL_CMDS.has(cmd)) {
       continue;
     }
@@ -514,7 +679,7 @@ function isAllowedTemplateReadPath(targetPath, config) {
   return normCase(candidate) === normCase(tpl.path);
 }
 
-function isHandoffWork(tool, inp, config, env = process.env) {
+function isHandoffWork(tool, inp, config, env = process.env, opts = {}) {
   if (
     typeof tool === "string" &&
     config.gate &&
@@ -525,6 +690,10 @@ function isHandoffWork(tool, inp, config, env = process.env) {
   }
   if (/^(TaskStop|ToolSearch|AskUserQuestion|SendUserFile)$/.test(tool)) return true;
   if (tool === "Skill") return inp.skill === "handoff" || inp.skill === "handoff:handoff";
+  if (opts && opts.allowPatch && tool === "Patch") {
+    const patchText = inp.patch !== undefined ? inp.patch : inp.command;
+    return isAllowedPatch(patchText, config);
+  }
   if (/^(Read|Write|Edit|Glob|Grep)$/.test(tool)) {
     const target = inp.file_path || inp.path || "";
     if (isAllowedHandoffPath(target, config)) return true;
@@ -532,7 +701,7 @@ function isHandoffWork(tool, inp, config, env = process.env) {
     return false;
   }
   if (/^(Bash|PowerShell)$/.test(tool)) {
-    return isSafeShellCommand(inp.command || "", config, env);
+    return isSafeShellCommand(inp.command || "", config, env, opts);
   }
   return false;
 }
@@ -546,7 +715,18 @@ function toEventKind(hookEventName) {
   return hookEventName;
 }
 
-function decide(event, { env = process.env, readTokens = lastContextTokens, skillCommand, statePrefix = "" } = {}) {
+function decide(
+  event,
+  {
+    env = process.env,
+    readTokens = lastContextTokens,
+    skillCommand,
+    statePrefix = "",
+    allowReadShell = false,
+    allowPatch = false,
+    allowedWork,
+  } = {}
+) {
   if (!event || typeof event !== "object") return null;
   if (!event.sessionId) return null;
   const transcript = event.transcript;
@@ -593,11 +773,16 @@ function decide(event, { env = process.env, readTokens = lastContextTokens, skil
     try {
       limit = Math.max(limit, Number(fs.readFileSync(overrideFile, "utf8")) || 0);
     } catch {}
+    const exemptHeadless = Boolean(event.isHeadless);
     const exemptSubagent = Boolean(event.isSubagent) && config.gate.exemptSubagents;
-    if (ctx >= limit && !exemptSubagent && !isHandoffWork(event.tool, event.input || {}, config, env)) {
+    const gateOpts = { allowReadShell: Boolean(allowReadShell), allowPatch: Boolean(allowPatch) };
+    if (ctx >= limit && !exemptHeadless && !exemptSubagent && !isHandoffWork(event.tool, event.input || {}, config, env, gateOpts)) {
       const k = Math.round(ctx / 1000);
       const lk = Math.round(limit / 1000);
       const stepK = Math.round(config.stepTokens / 1000);
+      const workText = allowedWork
+        ? formatMessage(allowedWork, { dir: config.handoffAbsDir, command: skillCmd })
+        : `${skillCmd}, files in ${config.handoffAbsDir} or Claude project memory, safe git commands, and TaskStop`;
       const reason = config.messages.block
         ? formatMessage(config.messages.block, {
             tokens: `${k}k`,
@@ -606,7 +791,7 @@ function decide(event, { env = process.env, readTokens = lastContextTokens, skil
             command: skillCmd,
           })
         : `SESSION LENGTH BLOCK: context is ~${k}k tokens (limit ${lk}k). ` +
-          `Only handoff work is allowed now: ${skillCmd}, files in ${config.handoffAbsDir} or Claude project memory, safe git commands, and TaskStop. ` +
+          `Only handoff work is allowed now: ${workText}. ` +
           `Use git commit -m with a plain string. ` +
           `Write the handoff, then tell the user to start a fresh session. Do not work around this block. ` +
           `Only the user can extend it by typing "override length" (+${stepK}k).`;
@@ -750,4 +935,15 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { lastContextTokens, isSafeShellCommand, isHandoffWork, safeSessionId, decide };
+module.exports = {
+  COMPACT_BOUNDARY,
+  UNKNOWN_TOKENS,
+  lastContextTokens,
+  readTranscriptBackwards,
+  isAllowedPatch,
+  isSafeShellCommand,
+  isHandoffWork,
+  safeSessionId,
+  normalizeCrossPlatformPath,
+  decide,
+};
