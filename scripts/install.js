@@ -198,6 +198,133 @@ function listEventGroups(data) {
   return entries;
 }
 
+const ANTIGRAVITY_GROUP = "handoff";
+const ANTIGRAVITY_MATCHER_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
+
+function mergeAntigravityHooks(data, eventDefs, cmd, makeHandlerFn, matchFn) {
+  for (const { event, timeout, matcher } of eventDefs) {
+    const nextHandler = makeHandlerFn(cmd, timeout);
+    const isMatcherEvent = ANTIGRAVITY_MATCHER_EVENTS.has(event);
+    let updated = false;
+
+    for (const group of Object.values(data)) {
+      if (!isPlainObject(group) || !Array.isArray(group[event])) continue;
+      if (isMatcherEvent) {
+        for (const entry of group[event]) {
+          if (!isPlainObject(entry) || !Array.isArray(entry.hooks)) continue;
+          const idx = entry.hooks.findIndex((h) => matchFn(h));
+          if (idx !== -1) {
+            entry.hooks[idx] = nextHandler;
+            updated = true;
+            break;
+          }
+        }
+      } else {
+        const idx = group[event].findIndex((h) => matchFn(h));
+        if (idx !== -1) {
+          group[event][idx] = nextHandler;
+          updated = true;
+        }
+      }
+      if (updated) break;
+    }
+
+    if (updated) continue;
+    if (!isPlainObject(data[ANTIGRAVITY_GROUP])) data[ANTIGRAVITY_GROUP] = {};
+    const target = data[ANTIGRAVITY_GROUP];
+    const arr = Array.isArray(target[event]) ? target[event] : [];
+    if (isMatcherEvent) {
+      const entry = { hooks: [nextHandler] };
+      if (matcher) entry.matcher = matcher;
+      arr.push(entry);
+    } else {
+      arr.push(nextHandler);
+    }
+    target[event] = arr;
+  }
+}
+
+function removeAntigravityHooks(data, matchFn, onlyEvents = null) {
+  const targetEvents = onlyEvents ? new Set(onlyEvents) : null;
+  let changed = false;
+
+  for (const groupName of Object.keys(data)) {
+    const group = data[groupName];
+    if (!isPlainObject(group)) continue;
+    for (const ev of Object.keys(group)) {
+      if (targetEvents && !targetEvents.has(ev)) continue;
+      if (!Array.isArray(group[ev])) continue;
+      const isMatcherEvent = ANTIGRAVITY_MATCHER_EVENTS.has(ev);
+      let evChanged = false;
+      const nextEntries = [];
+
+      if (isMatcherEvent) {
+        for (const entry of group[ev]) {
+          if (!isPlainObject(entry) || !Array.isArray(entry.hooks)) {
+            nextEntries.push(entry);
+            continue;
+          }
+          const remaining = entry.hooks.filter((h) => !matchFn(h));
+          if (remaining.length !== entry.hooks.length) {
+            evChanged = true;
+            changed = true;
+            if (remaining.length > 0) {
+              entry.hooks = remaining;
+              nextEntries.push(entry);
+            }
+          } else {
+            nextEntries.push(entry);
+          }
+        }
+      } else {
+        for (const handler of group[ev]) {
+          if (matchFn(handler)) {
+            evChanged = true;
+            changed = true;
+          } else {
+            nextEntries.push(handler);
+          }
+        }
+      }
+
+      if (evChanged) {
+        if (nextEntries.length > 0) group[ev] = nextEntries;
+        else delete group[ev];
+      }
+    }
+
+    if (groupName === ANTIGRAVITY_GROUP && Object.keys(group).length === 0) {
+      delete data[groupName];
+    }
+  }
+
+  return changed;
+}
+
+function listAntigravityHandlers(data) {
+  const entries = [];
+  if (!isPlainObject(data)) return entries;
+  for (const group of Object.values(data)) {
+    if (!isPlainObject(group) || group.enabled === false) continue;
+    for (const [event, list] of Object.entries(group)) {
+      if (!Array.isArray(list)) continue;
+      if (ANTIGRAVITY_MATCHER_EVENTS.has(event)) {
+        for (const entry of list) {
+          if (!isPlainObject(entry) || !Array.isArray(entry.hooks)) continue;
+          for (const handler of entry.hooks) {
+            entries.push({ event, handler });
+          }
+        }
+      } else {
+        for (const handler of list) {
+          entries.push({ event, handler });
+        }
+      }
+    }
+  }
+  return entries;
+}
+
 // One entry per agent with a hook adapter. Antigravity and Copilot add one entry each.
 const HOOK_ADAPTERS = Object.freeze({
   codex: Object.freeze({
@@ -248,6 +375,56 @@ const HOOK_ADAPTERS = Object.freeze({
           2,
           0,
           `  - Project hooks in ${hooksFile} only load when this project is trusted in Codex CLI.`
+        );
+      }
+      return lines;
+    },
+  }),
+  antigravity: Object.freeze({
+    agentFile: "antigravity.js",
+    globalSkillDir: ".gemini/config/skills/handoff",
+    hookFileRel: "hooks.json",
+    docUrl: "https://antigravity.google/docs/hooks/",
+    resolveConfigDir({ projectRoot, homeDir, isProject }) {
+      return isProject
+        ? path.join(projectRoot, ".agents")
+        : path.join(homeDir, ".gemini", "config");
+    },
+    eventGroups: Object.freeze({
+      guard: Object.freeze([]),
+      resume: Object.freeze([
+        Object.freeze({ event: "SessionStart", timeout: 10 }),
+      ]),
+      autoSave: Object.freeze([
+        Object.freeze({ event: "PostToolUse", timeout: 10, matcher: "write_file|edit_file" }),
+        Object.freeze({ event: "Stop", timeout: 10 }),
+      ]),
+    }),
+    makeHandler(cmd, timeout) {
+      return { type: "command", command: cmd, timeout };
+    },
+    mergeHooks(data, eventDefs, cmd, matchFn) {
+      mergeAntigravityHooks(data, eventDefs, cmd, this.makeHandler, matchFn);
+    },
+    removeHooks(data, matchFn, onlyEvents) {
+      return removeAntigravityHooks(data, matchFn, onlyEvents);
+    },
+    listHandlers(data) {
+      return listAntigravityHandlers(data);
+    },
+    postInstallNotes({ isProject, hooksFile }) {
+      const lines = [
+        "Next steps for Antigravity:",
+        "  - Token warnings and the pause limit are not available in Antigravity (token count is not verified in hook payloads or transcript logs).",
+        "  - The resume pointer (SessionStart) and auto-saved note (Stop + write_file/edit_file) are installed.",
+        "  - Start the skill in Antigravity by typing /handoff.",
+        `  - Docs: ${this.docUrl}`,
+      ];
+      if (isProject) {
+        lines.splice(
+          3,
+          0,
+          `  - Workspace hooks in ${hooksFile} are blocked in Restricted Mode until the workspace is trusted.`
         );
       }
       return lines;

@@ -7,6 +7,7 @@ const autoSave = require("./auto-save");
 
 const AGENTS = Object.freeze({
   codex: () => require("./agents/codex"),
+  antigravity: () => require("./agents/antigravity"),
 });
 
 const STRIPPED_ENV_KEYS = new Set([
@@ -60,6 +61,9 @@ function handleHook(agentName, payload, baseEnv = process.env) {
     event.kind === "before-tool" ||
     event.kind === "after-tool"
   ) {
+    if (event.kind === "after-tool" && typeof agent.recordTool === "function") {
+      agent.recordTool(event, env);
+    }
     result = guard.decide(event, {
       env,
       readTokens: agent.readTokens,

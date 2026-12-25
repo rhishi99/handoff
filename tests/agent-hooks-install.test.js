@@ -110,7 +110,7 @@ test("--hooks without --agent or with an agent lacking an adapter exits non-zero
     assert.match(noAgent.stderr, /--agent/i);
     assert.match(noAgent.stderr, /codex/i);
 
-    for (const agent of ["gemini", "antigravity", "copilot", "cursor", "opencode"]) {
+    for (const agent of ["gemini", "copilot", "cursor", "opencode"]) {
       const res = runScript(INSTALL, ["--agent", agent, "--hooks", "--target", tmp], {
         cwd: tmp,
         env: makeEnv({ CLAUDE_CONFIG_DIR: tmp }),

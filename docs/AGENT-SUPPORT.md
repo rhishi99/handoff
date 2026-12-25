@@ -19,6 +19,7 @@ For all other verified agents listed below, `node scripts/install.js --agent <na
 ## Notes and unverified behavior
 
 - **Token warnings and gate:** Supported in Claude Code only. Other agents are **not verified** for hook events or blocking gates.
+- **Antigravity hooks (`--agent antigravity --hooks`):** Uses `.agents/hooks.json` (project) or `~/.gemini/config/hooks.json` (global), per https://antigravity.google/docs/hooks/. Token count in Antigravity is **not verified** (no hook payload reports it and `transcript.jsonl` format is undocumented), so `readTokens` returns `null` and never estimates from file size. Token warnings, the pause/block gate, and non-error warning messages do not run. Only the resume pointer (`SessionStart`) and auto-save (`Stop` plus `PostToolUse` on `write_file`/`edit_file`) work. `Stop` overwrites the same project auto-saved note instead of adding one per turn and never keeps the agent from stopping. No compaction (`PreCompact`) or `SessionEnd` hook exists in Antigravity. Tested with synthetic hook payloads only — not yet tested inside a real Antigravity session.
 - **In-agent runtime discovery:** Copying files to each agent's documented project path is tested in `tests/agent-install.test.js`. Automatic skill triggering and slash-command invocation inside Codex CLI, Gemini CLI, Antigravity, Cursor, OpenCode, and GitHub Copilot are **not verified** by automated tests in this repository.
 - **Alternate compatible paths documented by vendors:**
   - Gemini CLI also reads `.agents/skills/` (project) and `~/.agents/skills/` (user).

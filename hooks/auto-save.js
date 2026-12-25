@@ -396,7 +396,7 @@ function decide(event, { env = process.env, readSummary } = {}) {
 
   let rawSummary;
   if (readSummary) {
-    rawSummary = readSummary(event.transcript, config);
+    rawSummary = readSummary(event.transcript, config, event);
   } else {
     const lines = readTranscriptTail(event.transcript);
     if (lines.length === 0) return null;
