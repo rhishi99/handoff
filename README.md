@@ -27,9 +27,9 @@
 
 <p align="center">
   <a href="https://rhishi99.github.io/handoff/intro.mp4">
-    <img src="assets/intro.gif" alt="35-second silent intro to handoff: shows context growing from 75k to 168k tokens (2.25x per step), losing decisions across restarts, stopping at 150k with a note, real terminal output for the 100k warning and 150k block in ~/shop-api, running /handoff to write .handoff/CURRENT.md, the next session printing Handoff found, auto-save fallback for forgotten handoffs, and the two plugin install commands." width="800">
+    <img src="assets/intro.gif" alt="42-second animated intro to handoff. Problem: long sessions cost more because each reply re-reads the whole chat, and new sessions forget everything. Step 1: it reminds you at 100k and 130k tokens and pauses new work at 150k. Step 2: /handoff:handoff writes a short note with what is done, what did not work, and what is next. Step 3: the next session starts from the note. It also saves a backup note, lists uncommitted files and unpushed commits, and finds commands that keep failing. Ends with the two plugin install commands." width="800">
   </a><br>
-  <sub>35-second silent intro — click to watch the full MP4.</sub>
+  <sub>42-second animated intro. Click to watch the MP4 with music.</sub>
 </p>
 
 ## The problem

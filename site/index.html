@@ -335,15 +335,15 @@ footer svg{display:block;width:min(100%,560px);height:auto}
 <section id="intro" aria-labelledby="intro-title">
 <div class="wrap">
   <div class="head split">
-    <h2 id="intro-title">Watch the 35&#8209;second intro</h2>
-    <p class="lead">Silent walkthrough with on-screen captions: context growth, the 100k warning, the 150k block, <code>/handoff</code> writing <code>CURRENT.md</code>, the next-session pointer, and auto-save.</p>
+    <h2 id="intro-title">Watch the 42&#8209;second intro</h2>
+    <p class="lead">The problem, the three steps, and how to install. Everything is on screen as text; the sound is only background music.</p>
   </div>
   <figure class="intro-figure">
-    <video controls muted playsinline preload="none" width="1280" height="720" poster="intro-poster.png">
+    <video controls playsinline preload="none" width="1280" height="720" poster="intro-poster.png">
       <source src="intro.mp4" type="video/mp4">
-      Your browser does not support embedded video. <a href="intro.mp4">Download the 35-second intro (MP4)</a>.
+      Your browser does not support embedded video. <a href="intro.mp4">Download the 42-second intro (MP4)</a>.
     </video>
-    <figcaption>Summary: Every step re-reads the whole session (75k to 168k tokens, 2.25x input per step). handoff warns at 100k, wraps at 130k, blocks non-handoff tools at 150k, writes <code>.handoff/CURRENT.md</code> and a dated log, prints a one-line pointer in the next session, and auto-saves a redacted fallback summary if you forget. Install with the two plugin commands above.</figcaption>
+    <figcaption>Summary: Long sessions cost more because each reply re-reads the whole chat, and new sessions forget everything. handoff tells you when to stop (100k, 130k, then a pause at 150k), one command writes a short note, and the next session starts from it. It also saves a backup note if you forget, lists uncommitted files and unpushed commits, and finds commands that keep failing. Install with the two plugin commands above. The chats shown are an animated example.</figcaption>
   </figure>
 </div>
 </section>

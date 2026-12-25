@@ -1,33 +1,32 @@
 #!/usr/bin/env python3
-"""Deterministic renderer for the 35-second handoff intro video.
+"""Deterministic renderer for the 42-second handoff intro video.
 
 Dev-only script: requires Python Playwright, Chrome (overridable via --chrome
 or CHROME_PATH), and ffmpeg/ffprobe.
 
 What it does:
 1. Reads the embedded Archivo @font-face line from site/index.html (never prints it).
-2. Runs the real hooks (session-length-guard.js, auto-save.js, resume-pointer.js)
-   on a temporary fake transcript and project with CLAUDE_CONFIG_DIR set to a temp dir,
-   replacing the temp project path with ~/shop-api.
-3. Captures 1050 frames (35 s at 30 fps) into a temporary directory (never into the repo).
-4. Checks DOM layout: no horizontal/vertical overflow, every visible text element >= 28 px.
-5. Encodes:
-   - site/intro.mp4 (H.264, yuv420p, faststart, no audio, <= 3 MB)
+2. Captures 1260 frames (42 s at 30 fps) into a temporary directory (never into the repo).
+3. Checks DOM layout: no overflow, every visible text element >= 28 px.
+4. Encodes:
+   - site/intro.mp4 (H.264 + AAC music from media/intro/music.m4a, faststart, <= 3 MB)
    - site/intro-poster.png (<= 150 KB)
-   - assets/intro.gif (800 px wide, loops, <= 5 MB)
+   - assets/intro.gif (800 px wide, loops, silent, <= 5 MB)
    - ~/.claude/detached/handoff-docs-preview/intro-sheet.png (every 2 s, 6 cols, <= 1200 px wide)
-6. Reports ffprobe duration/dimensions/codec and output file sizes.
+5. Reports ffprobe duration/dimensions/codec and output file sizes.
+
+music.m4a is generated from oscillators (84 bpm, no samples). Scene cuts sit on its beats.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -36,14 +35,16 @@ from playwright.sync_api import sync_playwright
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent.parent
 INTRO_HTML = SCRIPT_DIR / "intro.html"
+MUSIC = SCRIPT_DIR / "music.m4a"
 SITE_HTML = REPO_ROOT / "site" / "index.html"
 
 WIDTH = 1280
 HEIGHT = 720
 FPS = 30
-DURATION_SEC = 35
-TOTAL_FRAMES = FPS * DURATION_SEC  # 1050
-POSTER_MS = 13200  # Clear Cobalt fix frame: wordmark + headline + scale + yellow CURRENT.md
+DURATION_SEC = 42
+TOTAL_FRAMES = FPS * DURATION_SEC
+WORKERS = 3
+POSTER_MS = 4500  # Opening scene, fully drawn
 
 
 def extract_archivo_font_css(site_html: Path) -> str:
@@ -53,131 +54,6 @@ def extract_archivo_font_css(site_html: Path) -> str:
     if not match:
         raise RuntimeError(f"Could not locate Archivo @font-face rule in {site_html}")
     return match.group(0)
-
-
-def capture_live_hook_strings(repo_root: Path) -> dict[str, str]:
-    """Run real hooks on a temp fake transcript/project and return verbatim copy."""
-    node_script = r"""
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { spawnSync } = require("node:child_process");
-
-const repoRoot = process.argv[1];
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-intro-"));
-const cfg = path.join(tmp, "cfg");
-const proj = path.join(tmp, "shop-api");
-const projAuto = path.join(tmp, "shop-api-auto");
-fs.mkdirSync(cfg, { recursive: true });
-fs.mkdirSync(path.join(proj, ".handoff"), { recursive: true });
-fs.mkdirSync(projAuto, { recursive: true });
-
-function writeTranscript(file, total) {
-  const input = 2000;
-  const cacheCreate = 3000;
-  const cacheRead = total - input - cacheCreate;
-  fs.writeFileSync(file, JSON.stringify({
-    type: "assistant",
-    message: {
-      usage: {
-        input_tokens: input,
-        cache_creation_input_tokens: cacheCreate,
-        cache_read_input_tokens: cacheRead,
-      },
-    },
-  }) + "\n");
-}
-
-function runHook(rel, payload, cwd) {
-  const res = spawnSync(process.execPath, [path.join(repoRoot, "hooks", rel)], {
-    input: JSON.stringify(payload),
-    env: { ...process.env, CLAUDE_CONFIG_DIR: cfg },
-    cwd,
-    encoding: "utf8",
-  });
-  if (res.status !== 0) {
-    throw new Error(`${rel} exited ${res.status}: ${res.stderr}`);
-  }
-  return res.stdout.trim();
-}
-
-try {
-  const t = path.join(tmp, "transcript.jsonl");
-  const sid1 = "intro-" + path.basename(tmp) + "-1";
-  const sid2 = "intro-" + path.basename(tmp) + "-2";
-  const sid3 = "intro-" + path.basename(tmp) + "-3";
-  const sid4 = "intro-" + path.basename(tmp) + "-4";
-
-  writeTranscript(t, 101000);
-  const w100 = JSON.parse(runHook("session-length-guard.js", {
-    hook_event_name: "UserPromptSubmit",
-    session_id: sid1,
-    transcript_path: t,
-    cwd: proj,
-    prompt: "check the cart tests",
-  }, proj));
-
-  writeTranscript(t, 152000);
-  const b150 = JSON.parse(runHook("session-length-guard.js", {
-    hook_event_name: "PreToolUse",
-    session_id: sid1,
-    transcript_path: t,
-    cwd: proj,
-    tool_name: "Bash",
-    tool_input: { command: "npm test" },
-  }, proj));
-
-  fs.writeFileSync(
-    path.join(proj, ".handoff", "CURRENT.md"),
-    "# Current\n\n- Live state: feat/cart, tests green\n- Next: fix empty cart check\n"
-  );
-  const resFound = JSON.parse(runHook("resume-pointer.js", {
-    hook_event_name: "SessionStart",
-    session_id: sid2,
-    cwd: proj,
-  }, proj));
-
-  const tAuto = path.join(tmp, "transcript-auto.jsonl");
-  fs.writeFileSync(tAuto, [
-    JSON.stringify({ type: "user", message: { content: "fix empty cart handling" } }),
-    JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Edit", input: { file_path: path.join(projAuto, "src/cart.js") } }] } }),
-    JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Updated src/cart.js to reject empty items." }] } }),
-  ].join("\n") + "\n");
-  runHook("auto-save.js", {
-    hook_event_name: "SessionEnd",
-    session_id: sid3,
-    transcript_path: tAuto,
-    cwd: projAuto,
-    reason: "exit",
-  }, projAuto);
-  const resAuto = JSON.parse(runHook("resume-pointer.js", {
-    hook_event_name: "SessionStart",
-    session_id: sid4,
-    cwd: projAuto,
-  }, projAuto));
-
-  const sanitize = (s) => s.split(proj).join("~/shop-api").replace(/\\\.handoff/g, "/.handoff");
-  const out = {
-    warn100k: sanitize(w100.systemMessage),
-    block150k: sanitize(b150.hookSpecificOutput.permissionDecisionReason),
-    resumeFound: sanitize(resFound.systemMessage),
-    autoSaved: sanitize(resAuto.systemMessage),
-  };
-  process.stdout.write(JSON.stringify(out));
-} finally {
-  fs.rmSync(tmp, { recursive: true, force: true });
-}
-"""
-    proc = subprocess.run(
-        ["node", "-"],
-        input=node_script.replace("const repoRoot = process.argv[1];", f"const repoRoot = {json.dumps(str(repo_root))};"),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"Hook capture failed ({proc.returncode}):\n{proc.stderr}\n{proc.stdout}")
-    return json.loads(proc.stdout)
 
 
 def check_layout(page: Any, sample_ms_list: list[int]) -> list[str]:
@@ -216,7 +92,7 @@ def check_layout(page: Any, sample_ms_list: list[int]) -> list[str]:
                 range.selectNodeContents(node);
                 const r = range.getBoundingClientRect();
                 if (r.width === 0 || r.height === 0) continue;
-                if (active.id !== 's3' && r.right > sr.right + 2) {
+                if (r.right > sr.right + 2) {
                   errs.push(`${active.id}: right clip ${Math.round(r.right)} > ${sr.right} on "${node.nodeValue.trim().slice(0, 40)}"`);
                 }
                 if (r.bottom > sr.bottom + 2) {
@@ -231,6 +107,19 @@ def check_layout(page: Any, sample_ms_list: list[int]) -> list[str]:
     return issues
 
 
+def capture_frames(stage_html: Path, frames_dir: Path, launch_kwargs: dict[str, Any], worker: int) -> None:
+    """Capture every WORKERS-th frame in its own browser; seek() makes frames independent."""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(**launch_kwargs)
+        page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=1)
+        page.goto(stage_html.as_uri(), wait_until="load")
+        page.evaluate("() => document.fonts.ready")
+        for frame in range(worker, TOTAL_FRAMES, WORKERS):
+            page.evaluate(f"window.seek({frame * 1000.0 / FPS:.3f})")
+            page.screenshot(path=str(frames_dir / f"frame_{frame:04d}.png"))
+        browser.close()
+
+
 def run_cmd(cmd: list[str]) -> None:
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     if proc.returncode != 0:
@@ -238,7 +127,7 @@ def run_cmd(cmd: list[str]) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Render the handoff 35 s intro video.")
+    parser = argparse.ArgumentParser(description="Render the handoff 42 s intro video.")
     parser.add_argument(
         "--chrome",
         default=os.environ.get("CHROME_PATH", ""),
@@ -256,11 +145,6 @@ def main() -> int:
     args = parse_args()
 
     font_css = extract_archivo_font_css(SITE_HTML)
-    hook_copy = capture_live_hook_strings(REPO_ROOT)
-
-    print("Live hook strings verified:")
-    for key, val in hook_copy.items():
-        print(f"  {key}: {val}")
 
     mp4_out = REPO_ROOT / "site" / "intro.mp4"
     poster_out = REPO_ROOT / "site" / "intro-poster.png"
@@ -294,10 +178,9 @@ def main() -> int:
             page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=1)
             page.goto(stage_html.as_uri(), wait_until="load")
             page.evaluate("() => document.fonts.ready")
-            page.evaluate("(copy) => window.setHookCopy(copy)", hook_copy)
 
             # Check font sizes and bounds at steady-state points across every scene
-            samples = [500, 3500, 7500, 12500, 15500, 19000, 22500, 25500, 29000, 33000]
+            samples = [4500, 10900, 16800, 22500, 29500, 35400, 41500]
             issues = check_layout(page, samples)
             if issues:
                 print("LAYOUT ISSUES DETECTED:", file=sys.stderr)
@@ -306,7 +189,7 @@ def main() -> int:
                 browser.close()
                 return 2
 
-            # Always capture poster frame and contact sheet frames (every 2 s: 0, 2, ..., 34 s = 18 frames)
+            # Always capture poster frame and contact sheet frames (every 2 s)
             raw_poster = tmp_dir / "poster-raw.png"
             page.evaluate(f"window.seek({POSTER_MS})")
             page.screenshot(path=str(raw_poster))
@@ -320,12 +203,13 @@ def main() -> int:
 
             if not args.sheet_only:
                 print(f"Capturing {TOTAL_FRAMES} frames at {FPS} fps to temp folder...")
-                for frame in range(TOTAL_FRAMES):
-                    ms = frame * 1000.0 / FPS
-                    page.evaluate(f"window.seek({ms:.3f})")
-                    page.screenshot(path=str(frames_dir / f"frame_{frame:04d}.png"))
-                    if (frame + 1) % 150 == 0:
-                        print(f"  {frame + 1}/{TOTAL_FRAMES}")
+                with ThreadPoolExecutor(WORKERS) as pool:
+                    jobs = [
+                        pool.submit(capture_frames, stage_html, frames_dir, launch_kwargs, worker)
+                        for worker in range(WORKERS)
+                    ]
+                    for job in jobs:
+                        job.result()
 
             browser.close()
 
@@ -344,28 +228,30 @@ def main() -> int:
                 str(poster_out),
             ])
 
-        # Build contact sheet: 6 columns x 3 rows, <= 1200 px wide (6 * 200 = 1200)
+        # Build contact sheet: 6 columns x 4 rows, <= 1200 px wide (6 * 200 = 1200)
         run_cmd([
             "ffmpeg", "-y",
             "-framerate", "1",
             "-i", str(sheet_dir / "s_%02d.png"),
-            "-vf", "scale=200:-1,tile=6x3",
+            "-vf", "scale=200:-1,tile=6x4",
             "-frames:v", "1",
             str(sheet_out),
         ])
 
         if not args.sheet_only:
-            # Encode MP4: H.264, yuv420p, faststart, no audio, <= 3 MB
+            # Encode MP4: H.264, yuv420p, faststart, music, <= 3 MB
             run_cmd([
                 "ffmpeg", "-y",
                 "-framerate", str(FPS),
                 "-i", str(frames_dir / "frame_%04d.png"),
+                "-i", str(MUSIC),
                 "-c:v", "libx264",
                 "-preset", "slow",
                 "-crf", "24",
                 "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart",
-                "-an",
+                "-c:a", "copy",
+                "-shortest",
                 str(mp4_out),
             ])
 
