@@ -1,5 +1,6 @@
 "use strict";
 
+const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {
@@ -75,6 +76,26 @@ function mapTool(toolName, toolInput) {
   return { tool: toolName, input: inp };
 }
 
+// `codex exec` has nobody to answer a block. No hook field says so; the session file's first line does.
+// That line is not documented by Codex: anything unexpected counts as an interactive run.
+const MAX_META_BYTES = 256 * 1024;
+
+function isExecRun(transcript) {
+  if (typeof transcript !== "string" || !transcript) return false;
+  let fd;
+  try {
+    fd = fs.openSync(transcript, "r");
+    const buf = Buffer.alloc(MAX_META_BYTES);
+    const text = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, MAX_META_BYTES, 0));
+    const entry = JSON.parse(text.split("\n", 1)[0]);
+    return entry.type === "session_meta" && entry.payload.source === "exec";
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 function toEvent(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
   const hookEventName = payload.hook_event_name;
@@ -115,6 +136,7 @@ function toEvent(payload) {
     tool,
     input,
     isSubagent: Boolean(payload.agent_id),
+    isHeadless: (kind === "before-tool" || kind === "save") && isExecRun(payload.transcript_path),
     reason,
   };
 }

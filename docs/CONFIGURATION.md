@@ -62,6 +62,12 @@ Relative paths that remain inside `projectRoot` (for example `notes/handoff`) ar
 - In environment variables and plugin options, booleans accept `"true"` or `"false"` (case-insensitive), token counts accept digit-only positive integers, and string arrays accept comma-separated strings.
 - `wrapTokens` is clamped to `<= blockTokens`, and `warnTokens` is clamped to `<= wrapTokens`.
 
+## Models with a smaller context window
+
+The defaults are fixed token counts, the same for every agent and model. If your model's context window is close to or below 150k, lower all three numbers so the pause comes before the window is full. For example, for a 128k window: `warnTokens` 50000, `wrapTokens` 65000, `blockTokens` 75000.
+
+The user config file applies to every agent. To change one agent only, set `HANDOFF_WARN_TOKENS`, `HANDOFF_WRAP_TOKENS` and `HANDOFF_BLOCK_TOKENS` in the environment that agent starts from.
+
 ## Message placeholders
 
 Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty templates use single-pass replacement (substituted values are never re-expanded; unknown placeholders are left unchanged):

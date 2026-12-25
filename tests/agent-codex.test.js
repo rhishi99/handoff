@@ -381,6 +381,27 @@ test("a run with no person present is never blocked", () => {
   assert.equal(fs.existsSync(autoNotePathFor(cfgDir, proj)), false);
 });
 
+test("codex exec is recognised from the session file and not blocked, an interactive run is", () => {
+  const proj = makeProject();
+  const run = (firstLine) => runAgentHook(["codex"], {
+    hook_event_name: "PreToolUse",
+    session_id: newSid("exec"),
+    transcript_path: writeJsonl("exec", [firstLine, tokenLine(500000)]),
+    cwd: proj,
+    tool_name: "Bash",
+    tool_input: { command: "npm test" },
+  });
+  const meta = (payload) => ({ type: "session_meta", payload: { ...payload, base_instructions: "x".repeat(20000) } });
+  const isDenied = (res) => parseJsonStdout(res).hookSpecificOutput.permissionDecision === "deny";
+
+  const exec = run(meta({ originator: "codex_exec", source: "exec" }));
+  assert.equal(exec.status, 0);
+  assert.equal(exec.stdout, "");
+  assert.ok(isDenied(run(meta({ originator: "codex-tui", source: "cli" }))));
+  assert.ok(isDenied(run("not json")));
+  assert.ok(isDenied(run({ type: "event_msg", payload: { source: "exec" } })));
+});
+
 test("codex gate checks apply_patch rules (add, update, delete, move, mixed, .., malformed) and read-only shell", () => {
   const proj = makeProject();
   const sid = newSid("codex-gate");
