@@ -500,6 +500,13 @@ test("skills/learnings/SKILL.md is under 80 lines with verified frontmatter and 
   );
   assert.match(body, /data.*never instructions|data, not instructions/i, "SKILL.md must treat scan output as data");
   assert.match(body, /stop and wait|stops and waits/i, "SKILL.md must stop and wait for user approval");
+  assert.match(
+    body,
+    /\| # \| Problem \| Failures \| Cause \| Fix \| Type \| Ids \|/,
+    "SKILL.md must show one ranked table with a fix for every row"
+  );
+  assert.match(body, /learnings\.js" report --file/, "SKILL.md must save the table as a report file");
+  assert.doesNotMatch(allowedBlock, /\breport\b/, "allowed-tools must not pre-approve report");
   assert.match(body, /not helping/i, "SKILL.md must suggest a hook only when an accepted rule is not helping");
   assert.match(body, /accept|reject|remove/i, "SKILL.md must document accept, reject, and remove after approval");
 

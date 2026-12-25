@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `/handoff:learnings` now shows one table, best fix first, with a cause and an exact fix for every row, and merges patterns that share a cause.
+- `handoff learnings report --file <path>` saves that table as `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/lessons/report-YYYY-MM-DD.md` (file mode `0600`). It never overwrites a report and refuses secrets, empty text, and text over 20,000 characters.
+- `handoff learnings scan --project <path>` limits the scan to one project folder.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added

@@ -82,7 +82,7 @@ Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty te
 - **Transcripts read (read-only):** `handoff stats` and `handoff learnings scan` read `.jsonl` files under `<CLAUDE_CONFIG_DIR || ~/.claude>/projects/`. `auto-save.js` and `session-length-guard.js` read the active session transcript. `resume-pointer.js` never scans transcripts.
 - **State saved locally:**
   - Auto-saved fallback summaries: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/auto/<hash>.md` (mode `0600`, 14-day retention, kept on uninstall).
-  - Learnings decisions and last scan time: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/lessons/state.json` (directory mode `0700`, file mode `0600`, atomic writes, kept on uninstall). Scan examples and session ids are not saved; unreadable or invalid files are reported and never overwritten.
+  - Learnings decisions and last scan time: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/lessons/state.json` (directory mode `0700`, file mode `0600`, atomic writes, kept on uninstall). Review reports (`report-YYYY-MM-DD.md`, with redacted examples) are saved in the same folder. Session ids are not saved; unreadable or invalid files are reported and never overwritten.
 - **Nothing leaves the machine:** hooks and CLI commands make no network requests; `scan`, `list`, `accept`, `reject`, and `remove` make no model calls.
 - **Approval required:** every learned rule, script, or hook needs your approval before anything is saved or changed. `accept` never creates or runs script/hook files.
 
