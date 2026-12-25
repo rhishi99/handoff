@@ -12,6 +12,13 @@ const AUTO_SAVE_NAME = "auto-save.js";
 const GUARD_EVENTS = ["UserPromptSubmit", "PostToolUse", "PreToolUse"];
 const RESUME_EVENTS = ["SessionStart"];
 const AUTO_SAVE_EVENTS = ["SessionEnd", "PreCompact"];
+const AGENT_HOOK_NAME = "agent-hook.js";
+const AGENT_SHARED_HOOKS = Object.freeze([
+  AGENT_HOOK_NAME,
+  GUARD_NAME,
+  RESUME_NAME,
+  AUTO_SAVE_NAME,
+]);
 const AGENTS = Object.freeze({
   codex: Object.freeze({
     label: "Codex CLI",
@@ -46,6 +53,236 @@ const AGENTS = Object.freeze({
 });
 const VALID_AGENT_NAMES = Object.freeze(Object.keys(AGENTS));
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function normCase(p) {
+  return process.platform === "win32" ? p.toLowerCase() : p;
+}
+
+function resolveHomeDir(env = process.env) {
+  const raw = process.platform === "win32"
+    ? (env.USERPROFILE || env.HOME)
+    : (env.HOME || env.USERPROFILE);
+  return raw && typeof raw === "string" && raw.trim()
+    ? path.resolve(raw.trim())
+    : os.homedir();
+}
+
+function takeCommandToken(input) {
+  const s = input.trimStart();
+  if (!s) return null;
+  if (s[0] === '"' || s[0] === "'") {
+    const quote = s[0];
+    const end = s.indexOf(quote, 1);
+    if (end === -1) return null;
+    const value = s.slice(1, end);
+    const rest = s.slice(end + 1);
+    if (rest && !/^\s/.test(rest)) return null;
+    return { value, rest };
+  }
+  const match = s.match(/^(\S+)([\s\S]*)$/);
+  if (!match) return null;
+  return { value: match[1], rest: match[2] };
+}
+
+function isNodeExecutable(token) {
+  if (/^node(?:\.exe)?$/i.test(token)) return true;
+  if (!/^(?:[a-z]:[\\/]|[\\/])/i.test(token)) return false;
+  return /[\\/]node(?:\.exe)?$/i.test(token);
+}
+
+function makeAgentHookCommand(scriptAbsPath, agentName) {
+  const normalized = path.resolve(scriptAbsPath).split(path.sep).join("/");
+  return `node "${normalized}" ${agentName}`;
+}
+
+function parseAgentHookCommand(command, { projectRoot = process.cwd(), env = process.env } = {}) {
+  if (typeof command !== "string") return null;
+  const exeToken = takeCommandToken(command.trim());
+  if (!exeToken || !isNodeExecutable(exeToken.value)) return null;
+  if (!/^\s/.test(exeToken.rest)) return null;
+  const scriptToken = takeCommandToken(exeToken.rest);
+  if (!scriptToken || !scriptToken.value) return null;
+
+  const homeDir = resolveHomeDir(env);
+  const expanded = scriptToken.value.replace(/\$\{HOME\}|\$HOME\b/g, homeDir);
+  const scriptPath = path.isAbsolute(expanded)
+    ? path.resolve(expanded)
+    : path.resolve(projectRoot, expanded);
+
+  const agentToken = takeCommandToken(scriptToken.rest);
+  if (!agentToken || !agentToken.value || agentToken.rest.trim() !== "") return null;
+  return { scriptPath, agent: agentToken.value };
+}
+
+function handlerMatchesAgentHook(handler, expectedScriptPath, agentName, ctx) {
+  if (!handler || typeof handler !== "object") return false;
+  const parsed = parseAgentHookCommand(handler.command, ctx);
+  if (!parsed) return false;
+  return (
+    normCase(parsed.scriptPath) === normCase(path.resolve(expectedScriptPath)) &&
+    parsed.agent === agentName
+  );
+}
+
+function mergeEventGroups(data, eventDefs, cmd, makeHandlerFn, matchFn) {
+  if (!isPlainObject(data.hooks)) data.hooks = {};
+  for (const { event, timeout } of eventDefs) {
+    const nextHandler = makeHandlerFn(cmd, timeout);
+    const arr = Array.isArray(data.hooks[event]) ? data.hooks[event] : [];
+    let updated = false;
+    for (const group of arr) {
+      if (!group || !Array.isArray(group.hooks)) continue;
+      const idx = group.hooks.findIndex((h) => matchFn(h));
+      if (idx !== -1) {
+        group.hooks[idx] = nextHandler;
+        updated = true;
+        break;
+      }
+    }
+    if (!updated) {
+      arr.push({ hooks: [nextHandler] });
+    }
+    data.hooks[event] = arr;
+  }
+}
+
+function removeEventGroups(data, matchFn, onlyEvents = null) {
+  if (!isPlainObject(data.hooks)) return false;
+  const targetEvents = onlyEvents ? new Set(onlyEvents) : null;
+  let changed = false;
+  for (const ev of Object.keys(data.hooks)) {
+    if (targetEvents && !targetEvents.has(ev)) continue;
+    if (!Array.isArray(data.hooks[ev])) continue;
+    let evChanged = false;
+    const nextGroups = [];
+    for (const group of data.hooks[ev]) {
+      if (!group || !Array.isArray(group.hooks)) {
+        nextGroups.push(group);
+        continue;
+      }
+      const remaining = group.hooks.filter((h) => !matchFn(h));
+      if (remaining.length !== group.hooks.length) {
+        evChanged = true;
+        changed = true;
+        if (remaining.length > 0) {
+          group.hooks = remaining;
+          nextGroups.push(group);
+        }
+      } else {
+        nextGroups.push(group);
+      }
+    }
+    if (evChanged) {
+      if (nextGroups.length > 0) data.hooks[ev] = nextGroups;
+      else delete data.hooks[ev];
+    }
+  }
+  return changed;
+}
+
+function listEventGroups(data) {
+  const entries = [];
+  if (!isPlainObject(data) || !isPlainObject(data.hooks)) return entries;
+  for (const [event, groups] of Object.entries(data.hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups) {
+      if (!group || !Array.isArray(group.hooks)) continue;
+      for (const handler of group.hooks) {
+        entries.push({ event, handler });
+      }
+    }
+  }
+  return entries;
+}
+
+// One entry per agent with a hook adapter. Antigravity and Copilot add one entry each.
+const HOOK_ADAPTERS = Object.freeze({
+  codex: Object.freeze({
+    agentFile: "codex.js",
+    globalSkillDir: ".agents/skills/handoff",
+    hookFileRel: "hooks.json",
+    docUrl: "https://learn.chatgpt.com/docs/hooks",
+    resolveConfigDir({ projectRoot, homeDir, env, isProject }) {
+      if (isProject) return path.join(projectRoot, ".codex");
+      const codexHome = typeof env.CODEX_HOME === "string" ? env.CODEX_HOME.trim() : "";
+      return codexHome ? path.resolve(codexHome) : path.join(homeDir, ".codex");
+    },
+    eventGroups: Object.freeze({
+      guard: Object.freeze([
+        Object.freeze({ event: "UserPromptSubmit", timeout: 10 }),
+        Object.freeze({ event: "PostToolUse", timeout: 10 }),
+        Object.freeze({ event: "PreToolUse", timeout: 10 }),
+      ]),
+      resume: Object.freeze([
+        Object.freeze({ event: "SessionStart", timeout: 10 }),
+      ]),
+      autoSave: Object.freeze([
+        Object.freeze({ event: "PreCompact", timeout: 10 }),
+        Object.freeze({ event: "SessionEnd", timeout: 3 }),
+      ]),
+    }),
+    makeHandler(cmd, timeout) {
+      return { type: "command", command: cmd, timeout };
+    },
+    mergeHooks(data, eventDefs, cmd, matchFn) {
+      mergeEventGroups(data, eventDefs, cmd, this.makeHandler, matchFn);
+    },
+    removeHooks(data, matchFn, onlyEvents) {
+      return removeEventGroups(data, matchFn, onlyEvents);
+    },
+    listHandlers(data) {
+      return listEventGroups(data);
+    },
+    postInstallNotes({ isProject, hooksFile }) {
+      const lines = [
+        "Next steps for Codex CLI:",
+        "  - Review and trust the new hooks with /hooks before they will run (Codex skips untrusted hooks).",
+        "  - Start the skill in Codex CLI by typing $handoff.",
+        `  - Docs: ${this.docUrl}`,
+      ];
+      if (isProject) {
+        lines.splice(
+          2,
+          0,
+          `  - Project hooks in ${hooksFile} only load when this project is trusted in Codex CLI.`
+        );
+      }
+      return lines;
+    },
+  }),
+});
+const VALID_HOOK_AGENT_NAMES = Object.freeze(Object.keys(HOOK_ADAPTERS));
+
+function resolveAgentInstallPaths(agentName, {
+  projectRoot = process.cwd(),
+  homeDir = resolveHomeDir(process.env),
+  env = process.env,
+  isProject = false,
+} = {}) {
+  const agent = AGENTS[agentName];
+  const adapter = HOOK_ADAPTERS[agentName];
+  if (!agent || !adapter) return null;
+  const configDir = adapter.resolveConfigDir({ projectRoot, homeDir, env, isProject });
+  const installDir = path.join(configDir, "handoff");
+  const hooksFile = path.join(configDir, ...adapter.hookFileRel.split("/"));
+  const hookScriptPath = path.join(installDir, "hooks", AGENT_HOOK_NAME);
+  const skillRel = isProject ? agent.projectSkillDir : adapter.globalSkillDir;
+  const skillDest = path.join(isProject ? projectRoot : homeDir, ...skillRel.split("/"));
+  return { configDir, installDir, hooksFile, hookScriptPath, skillDest };
+}
+
+function getAgentHookScriptFiles(agentName) {
+  const adapter = HOOK_ADAPTERS[agentName];
+  if (!adapter) return [];
+  return [
+    ...AGENT_SHARED_HOOKS.map((name) => path.join("hooks", name)),
+    path.join("hooks", "agents", adapter.agentFile),
+  ];
+}
+
 function formatValidAgents() {
   return VALID_AGENT_NAMES.join(", ");
 }
@@ -72,6 +309,7 @@ function parseArgs(argv) {
     uninstall: false,
     noResume: false,
     noAutoSave: false,
+    hooks: false,
     target: null,
     agent: null,
   };
@@ -82,12 +320,13 @@ function parseArgs(argv) {
     else if (a === "--uninstall") opts.uninstall = true;
     else if (a === "--no-resume") opts.noResume = true;
     else if (a === "--no-auto-save") opts.noAutoSave = true;
+    else if (a === "--hooks") opts.hooks = true;
     else if (a === "--target" && argv[i + 1]) opts.target = path.resolve(argv[++i]);
     else if (a === "--agent") opts.agent = parseAgentValue(argv[++i]);
     else if (a.startsWith("--agent=")) opts.agent = parseAgentValue(a.slice("--agent=".length));
     else if (a === "--help" || a === "-h") {
       console.log(
-        `Usage: node scripts/install.js [--project | --target <dir>] [--agent <name>] [--no-resume] [--no-auto-save] [--dry-run] [--uninstall]\nValid --agent values: ${formatValidAgents()} (omit --agent for Claude Code)`
+        `Usage: node scripts/install.js [--project | --target <dir>] [--agent <name> [--hooks]] [--no-resume] [--no-auto-save] [--dry-run] [--uninstall]\nValid --agent values: ${formatValidAgents()} (omit --agent for Claude Code)\nAgents with --hooks adapter: ${VALID_HOOK_AGENT_NAMES.join(", ")}`
       );
       process.exit(0);
     } else {
@@ -103,19 +342,29 @@ function resolveTarget(opts) {
   return opts.project ? path.join(process.cwd(), ".claude") : path.join(os.homedir(), ".claude");
 }
 
-function readSettings(settingsPath) {
-  if (!fs.existsSync(settingsPath)) return { exists: false, data: {} };
-  const raw = fs.readFileSync(settingsPath, "utf8");
+function readJsonObjectFile(filePath, { label = filePath } = {}) {
+  if (!fs.existsSync(filePath)) return { exists: false, data: {}, raw: null };
+  let raw;
   try {
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("settings.json root must be an object");
-    }
-    return { exists: true, data: parsed };
+    raw = fs.readFileSync(filePath, "utf8");
   } catch (err) {
-    console.error(`Refusing to modify invalid JSON in ${settingsPath}: ${err.message}`);
+    console.error(`Cannot read ${label}: ${err.message}`);
     process.exit(1);
   }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!isPlainObject(parsed)) {
+      throw new Error("root must be a JSON object");
+    }
+    return { exists: true, data: parsed, raw };
+  } catch (err) {
+    console.error(`Refusing to modify invalid JSON in ${label}: ${err.message}`);
+    process.exit(1);
+  }
+}
+
+function readSettings(settingsPath) {
+  return readJsonObjectFile(settingsPath);
 }
 
 function backupFile(filePath, dryRun) {
@@ -207,9 +456,10 @@ function copyFile(src, dest, dryRun) {
   if (fs.existsSync(dest)) {
     const srcBuf = fs.readFileSync(src);
     const destBuf = fs.readFileSync(dest);
-    if (!srcBuf.equals(destBuf)) {
-      backupFile(dest, dryRun);
+    if (srcBuf.equals(destBuf)) {
+      return;
     }
+    backupFile(dest, dryRun);
   }
   if (dryRun) {
     console.log(`[dry-run] copy ${src} -> ${dest}`);
@@ -217,6 +467,15 @@ function copyFile(src, dest, dryRun) {
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(src, dest);
+}
+
+function pruneEmptyDir(dirPath, dryRun) {
+  if (dryRun || !fs.existsSync(dirPath)) return;
+  try {
+    if (fs.readdirSync(dirPath).length === 0) {
+      fs.rmdirSync(dirPath);
+    }
+  } catch {}
 }
 
 function removePath(p, dryRun) {
@@ -235,6 +494,102 @@ function copyDir(srcDir, destDir, dryRun) {
     const destPath = path.join(destDir, entry.name);
     if (entry.isDirectory()) copyDir(srcPath, destPath, dryRun);
     else if (entry.isFile()) copyFile(srcPath, destPath, dryRun);
+  }
+}
+
+function handleAgentHooksInstall(opts) {
+  const agent = AGENTS[opts.agent];
+  const adapter = HOOK_ADAPTERS[opts.agent];
+  const isProject = Boolean(opts.project || opts.target);
+  const projectRoot = opts.target || process.cwd();
+  const homeDir = resolveHomeDir(process.env);
+  const paths = resolveAgentInstallPaths(opts.agent, {
+    projectRoot,
+    homeDir,
+    env: process.env,
+    isProject,
+  });
+  const hookCtx = { projectRoot, env: process.env };
+  const matchFn = (handler) => handlerMatchesAgentHook(handler, paths.hookScriptPath, opts.agent, hookCtx);
+
+  const { exists, data: hooksData, raw } = readJsonObjectFile(paths.hooksFile, {
+    label: paths.hooksFile,
+  });
+  if (exists && hooksData.hooks !== undefined && !isPlainObject(hooksData.hooks)) {
+    console.error(`Refusing to modify invalid hooks field in ${paths.hooksFile}: expected an object`);
+    process.exit(1);
+  }
+
+  const scriptFiles = getAgentHookScriptFiles(opts.agent);
+
+  if (opts.uninstall) {
+    removePath(paths.skillDest, opts.dryRun);
+    for (const rel of scriptFiles) {
+      removePath(path.join(paths.installDir, rel), opts.dryRun);
+    }
+    removePath(path.join(paths.installDir, "skills", "handoff"), opts.dryRun);
+    pruneEmptyDir(path.join(paths.installDir, "hooks", "agents"), opts.dryRun);
+    pruneEmptyDir(path.join(paths.installDir, "hooks"), opts.dryRun);
+    pruneEmptyDir(path.join(paths.installDir, "skills"), opts.dryRun);
+    pruneEmptyDir(paths.installDir, opts.dryRun);
+
+    if (exists && adapter.removeHooks(hooksData, matchFn)) {
+      backupFile(paths.hooksFile, opts.dryRun);
+      const nextContent = JSON.stringify(hooksData, null, 2) + "\n";
+      if (opts.dryRun) {
+        console.log(`[dry-run] update ${paths.hooksFile}`);
+      } else {
+        fs.writeFileSync(paths.hooksFile, nextContent);
+      }
+    }
+    console.log(`Uninstalled handoff skill and hooks for ${agent.label} from ${paths.configDir}`);
+    return;
+  }
+
+  copyDir(path.join(REPO_ROOT, "skills", "handoff"), paths.skillDest, opts.dryRun);
+  copyDir(path.join(REPO_ROOT, "skills", "handoff"), path.join(paths.installDir, "skills", "handoff"), opts.dryRun);
+  for (const rel of scriptFiles) {
+    copyFile(path.join(REPO_ROOT, rel), path.join(paths.installDir, rel), opts.dryRun);
+  }
+
+  const cmd = makeAgentHookCommand(paths.hookScriptPath, opts.agent);
+  const toMerge = [...adapter.eventGroups.guard];
+  if (!opts.noResume) {
+    toMerge.push(...adapter.eventGroups.resume);
+  }
+  if (!opts.noAutoSave) {
+    toMerge.push(...adapter.eventGroups.autoSave);
+  }
+  adapter.mergeHooks(hooksData, toMerge, cmd, matchFn);
+  if (opts.noResume) {
+    adapter.removeHooks(
+      hooksData,
+      matchFn,
+      adapter.eventGroups.resume.map((def) => def.event)
+    );
+  }
+  if (opts.noAutoSave) {
+    adapter.removeHooks(
+      hooksData,
+      matchFn,
+      adapter.eventGroups.autoSave.map((def) => def.event)
+    );
+  }
+
+  const nextContent = JSON.stringify(hooksData, null, 2) + "\n";
+  if (!exists || raw !== nextContent) {
+    if (exists) backupFile(paths.hooksFile, opts.dryRun);
+    if (opts.dryRun) {
+      console.log(`[dry-run] write ${paths.hooksFile}`);
+    } else {
+      fs.mkdirSync(path.dirname(paths.hooksFile), { recursive: true });
+      fs.writeFileSync(paths.hooksFile, nextContent);
+    }
+  }
+
+  console.log(`Installed handoff skill and hooks for ${agent.label} into ${paths.configDir}`);
+  for (const line of adapter.postInstallNotes({ isProject, hooksFile: paths.hooksFile })) {
+    console.log(line);
   }
 }
 
@@ -257,6 +612,22 @@ function handleAgentInstall(opts) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.hooks) {
+    if (!opts.agent) {
+      console.error(
+        `--hooks requires --agent <name>. Agents with hook adapters: ${VALID_HOOK_AGENT_NAMES.join(", ")}`
+      );
+      process.exit(1);
+    }
+    if (!Object.prototype.hasOwnProperty.call(HOOK_ADAPTERS, opts.agent)) {
+      console.error(
+        `--hooks is not available for ${AGENTS[opts.agent].label} (${opts.agent}): no hook adapter yet. Agents with hook adapters: ${VALID_HOOK_AGENT_NAMES.join(", ")}`
+      );
+      process.exit(1);
+    }
+    handleAgentHooksInstall(opts);
+    return;
+  }
   if (opts.agent) {
     handleAgentInstall(opts);
     return;
@@ -334,10 +705,21 @@ module.exports = {
   GUARD_NAME,
   RESUME_NAME,
   AUTO_SAVE_NAME,
+  AGENT_HOOK_NAME,
   GUARD_EVENTS,
   RESUME_EVENTS,
   AUTO_SAVE_EVENTS,
   AGENTS,
   VALID_AGENT_NAMES,
+  HOOK_ADAPTERS,
+  VALID_HOOK_AGENT_NAMES,
   handlerMatchesScript,
+  resolveHomeDir,
+  resolveAgentInstallPaths,
+  getAgentHookScriptFiles,
+  makeAgentHookCommand,
+  parseAgentHookCommand,
+  handlerMatchesAgentHook,
+  takeCommandToken,
+  isNodeExecutable,
 };

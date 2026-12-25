@@ -398,7 +398,7 @@ function hasAnyShellOperator(raw) {
   return quote !== null;
 }
 
-function getAllowedSkillScriptRoots(env = process.env) {
+function getAllowedSkillScriptRoots(env = process.env, extraSkillRoots = []) {
   const roots = [
     path.resolve(__dirname, ".."),
   ];
@@ -412,10 +412,18 @@ function getAllowedSkillScriptRoots(env = process.env) {
     : "";
   roots.push(cfgDir ? path.resolve(cfgDir) : path.join(os.homedir(), ".claude"));
 
+  if (Array.isArray(extraSkillRoots)) {
+    for (const root of extraSkillRoots) {
+      if (typeof root === "string" && root.trim()) {
+        roots.push(path.resolve(root.trim()));
+      }
+    }
+  }
+
   return roots;
 }
 
-function isAllowedSkillScript(scriptArg, scriptName, config, env = process.env) {
+function isAllowedSkillScript(scriptArg, scriptName, config, env = process.env, extraSkillRoots = []) {
   if (!scriptArg || typeof scriptArg !== "string") return false;
   if (scriptArg.includes("$") || scriptArg.includes("`") || /%[^%]+%/.test(scriptArg)) {
     return false;
@@ -423,7 +431,7 @@ function isAllowedSkillScript(scriptArg, scriptName, config, env = process.env) 
   const rel = path.join("skills", "handoff", "scripts", scriptName);
   const candidate = path.resolve(config.projectRoot, scriptArg);
   const candidateNorm = normCase(candidate);
-  const roots = getAllowedSkillScriptRoots(env);
+  const roots = getAllowedSkillScriptRoots(env, extraSkillRoots);
 
   try {
     if (fs.existsSync(candidate)) {
@@ -447,7 +455,7 @@ function isAllowedSkillScript(scriptArg, scriptName, config, env = process.env) 
   return roots.some((root) => normCase(path.resolve(root, rel)) === candidateNorm);
 }
 
-function isAllowedSkillScriptCommand(rawCommand, config, env = process.env) {
+function isAllowedSkillScriptCommand(rawCommand, config, env = process.env, extraSkillRoots = []) {
   if (hasAnyShellOperator(rawCommand)) return false;
   const parsed = parseSegment(rawCommand.trim(), config);
   if (!parsed || parsed.argv.length < 2) return false;
@@ -458,11 +466,11 @@ function isAllowedSkillScriptCommand(rawCommand, config, env = process.env) {
   const scriptArg = parsed.argv[1];
   const extraArgs = parsed.argv.slice(2);
 
-  if (isAllowedSkillScript(scriptArg, "loose-ends.js", config, env)) {
+  if (isAllowedSkillScript(scriptArg, "loose-ends.js", config, env, extraSkillRoots)) {
     return extraArgs.length === 0;
   }
 
-  if (isAllowedSkillScript(scriptArg, "check-note.js", config, env)) {
+  if (isAllowedSkillScript(scriptArg, "check-note.js", config, env, extraSkillRoots)) {
     if (extraArgs.length === 0) return false;
     return extraArgs.every((arg) => {
       if (!arg || arg.startsWith("-")) return false;
@@ -629,7 +637,8 @@ function isSafeReadShellArgs(cmd, args, config) {
 
 function isSafeShellCommand(rawCommand, config, env = process.env, opts = {}) {
   if (typeof rawCommand !== "string" || !rawCommand.trim()) return false;
-  if (isAllowedSkillScriptCommand(rawCommand, config, env)) return true;
+  const extraSkillRoots = opts && Array.isArray(opts.extraSkillRoots) ? opts.extraSkillRoots : [];
+  if (isAllowedSkillScriptCommand(rawCommand, config, env, extraSkillRoots)) return true;
   const segments = splitSafeSegments(rawCommand);
   if (!segments || segments.length === 0) return false;
 
@@ -725,6 +734,7 @@ function decide(
     allowReadShell = false,
     allowPatch = false,
     allowedWork,
+    getSkillRoots,
   } = {}
 ) {
   if (!event || typeof event !== "object") return null;
@@ -775,7 +785,12 @@ function decide(
     } catch {}
     const exemptHeadless = Boolean(event.isHeadless);
     const exemptSubagent = Boolean(event.isSubagent) && config.gate.exemptSubagents;
-    const gateOpts = { allowReadShell: Boolean(allowReadShell), allowPatch: Boolean(allowPatch) };
+    const extraSkillRoots = typeof getSkillRoots === "function" ? getSkillRoots(config, env) : [];
+    const gateOpts = {
+      allowReadShell: Boolean(allowReadShell),
+      allowPatch: Boolean(allowPatch),
+      extraSkillRoots,
+    };
     if (ctx >= limit && !exemptHeadless && !exemptSubagent && !isHandoffWork(event.tool, event.input || {}, config, env, gateOpts)) {
       const k = Math.round(ctx / 1000);
       const lk = Math.round(limit / 1000);

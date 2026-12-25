@@ -68,6 +68,7 @@ function handleHook(agentName, payload, baseEnv = process.env) {
       allowReadShell: true,
       allowPatch: true,
       allowedWork: agent.allowedWork,
+      getSkillRoots: agent.getSkillRoots,
     });
   } else {
     return "";

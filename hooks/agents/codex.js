@@ -1,5 +1,6 @@
 "use strict";
 
+const os = require("node:os");
 const path = require("node:path");
 const {
   COMPACT_BOUNDARY,
@@ -356,6 +357,23 @@ function parseCodexTranscript(lines, config, insideDir = isInsideDir) {
   };
 }
 
+function resolveHomeDir(env = process.env) {
+  const raw = process.platform === "win32"
+    ? (env.USERPROFILE || env.HOME)
+    : (env.HOME || env.USERPROFILE);
+  return raw && typeof raw === "string" && raw.trim()
+    ? path.resolve(raw.trim())
+    : os.homedir();
+}
+
+function getSkillRoots(config, env = process.env) {
+  const homeDir = resolveHomeDir(env);
+  return [
+    path.join(config.projectRoot, ".agents"),
+    path.join(homeDir, ".agents"),
+  ];
+}
+
 function readSummary(transcript, config) {
   const lines = readTranscriptTail(transcript);
   if (lines.length === 0) return null;
@@ -367,6 +385,7 @@ module.exports = {
   skillCommand: SKILL_COMMAND,
   learningsCommand: LEARNINGS_COMMAND,
   allowedWork: ALLOWED_WORK,
+  getSkillRoots,
   toEvent,
   toReply,
   readTokens,
