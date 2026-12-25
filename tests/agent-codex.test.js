@@ -465,6 +465,18 @@ test("codex gate checks apply_patch rules (add, update, delete, move, mixed, ..,
   assert.equal(checkTool("Bash", { command: "cat src/app.js" }), "deny");
   assert.equal(checkTool("Bash", { command: "cat .handoff/CURRENT.md src/app.js" }), "deny");
   assert.equal(checkTool("Bash", { command: "cat .handoff/../src/app.js" }), "deny");
+  // Wildcards, backslash escapes and PowerShell comma lists can reach files outside the handoff folder
+  for (const command of [
+    "cat .handoff/.*/app.js",
+    "cat .handoff/.?/app.js",
+    "cat .handoff/[.][.]/app.js",
+    "cat .handoff/\\.\\./app.js",
+    "cat .handoff/CURRENT.md,src/app.js",
+    "Get-Content .handoff/CURRENT.md,src/app.js",
+    "Get-Content -Path .handoff/CURRENT.md,src/app.js",
+  ]) {
+    assert.equal(checkTool("Bash", { command }), "deny", command);
+  }
   assert.equal(checkTool("Bash", { command: "cat .handoff/CURRENT.md > src/out.txt" }), "deny");
   assert.equal(checkTool("Bash", { command: "Get-Content" }), "deny");
 

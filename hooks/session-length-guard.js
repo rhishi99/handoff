@@ -351,7 +351,10 @@ function isSafeGitArgs(args) {
   }
   const sub = args[0];
   if (!SAFE_GIT_SUBCMDS.has(sub)) return false;
-  if (sub === "commit" && args.slice(1).includes("--amend")) return false;
+  // git accepts any unambiguous prefix of a long option, down to --am.
+  if (sub === "commit" && args.slice(1).some((a) => a.startsWith("--am") && "--amend".startsWith(a))) {
+    return false;
+  }
   if (sub === "worktree" || sub === "stash") {
     return args[1] === "list";
   }
@@ -581,6 +584,10 @@ const PS_READ_PATH_FLAGS = new Set(["-path", "-literalpath"]);
 function isAllowedReadFileArg(arg, config) {
   if (!arg || arg === "-") return false;
   if (/[<>`$]/.test(arg) || /%[^%]+%/.test(arg)) return false;
+  // A shell expands wildcards (`.*` can match `..`), and PowerShell reads each item of a comma list.
+  if (/[*?[,]/.test(arg)) return false;
+  // Bash drops unquoted backslashes, so `\.\.` reaches the parent folder.
+  if (arg.replace(/\\/g, "").split("/").includes("..")) return false;
   const normalized = normalizeCrossPlatformPath(arg);
   if (!normalized) return false;
   return isAllowedHandoffPath(normalized, config) || isAllowedTemplateReadPath(normalized, config);

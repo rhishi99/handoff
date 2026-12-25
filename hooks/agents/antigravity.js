@@ -180,7 +180,9 @@ function pruneOldState(now = Date.now()) {
     return;
   }
   for (const name of entries) {
-    if (!name.startsWith(STATE_PREFIX) || (!name.endsWith(".json") && !name.includes(".tmp-"))) continue;
+    // Temporary files are the state file name with a leading dot.
+    const base = name.replace(/^\./, "");
+    if (!base.startsWith(STATE_PREFIX) || (!name.endsWith(".json") && !name.includes(".tmp-"))) continue;
     const full = path.join(STATE_DIR, name);
     try {
       const stat = fs.statSync(full);

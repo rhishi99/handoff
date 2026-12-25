@@ -621,3 +621,26 @@ test("docs/AGENT-SUPPORT.md states Copilot CLI token count is not verified and o
   assert.match(doc, /SessionEnd/);
   assert.match(doc, /https:\/\/docs\.github\.com\/en\/copilot\/reference\/hooks-reference/);
 });
+
+test("copilot removes its own expired temporary state files", () => {
+  const mod = require("../hooks/agents/copilot");
+  const proj = makeProject();
+  const env = makeEnv();
+  const sid = newSid("prune");
+  const name = `.copilot-${sid}.json.tmp-1-2-ab`;
+  const expired = path.join(STATE_DIR, name);
+  const foreign = path.join(STATE_DIR, `.other-${sid}.json.tmp-1-2-ab`);
+  const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  for (const file of [expired, foreign]) {
+    fs.writeFileSync(file, "{}");
+    fs.utimesSync(file, old, old);
+  }
+  try {
+    mod.recordPrompt({ kind: "prompt", sessionId: sid, prompt: "hi", cwd: proj }, env);
+    assert.equal(fs.existsSync(expired), false);
+    assert.equal(fs.existsSync(foreign), true);
+  } finally {
+    for (const file of [expired, foreign]) fs.rmSync(file, { force: true });
+  }
+});
