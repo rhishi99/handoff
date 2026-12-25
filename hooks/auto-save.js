@@ -199,7 +199,7 @@ function toDisplayFilePath(rawPath, projectRoot) {
 }
 
 function parseTranscript(lines, config, isInsideDir) {
-  const userRequests = [];
+  const requests = [];
   const editedFiles = [];
   let lastEditOutsideTs = null;
   let lastRequestTs = null;
@@ -224,7 +224,7 @@ function parseTranscript(lines, config, isInsideDir) {
       const raw = extractUserText(msg.content);
       const text = raw && typedRequest(entry, raw);
       if (!text) continue;
-      userRequests.push(text);
+      requests.push(text);
       if (ts !== null && (lastRequestTs === null || ts > lastRequestTs)) {
         lastRequestTs = ts;
       }
@@ -267,7 +267,7 @@ function parseTranscript(lines, config, isInsideDir) {
   }
 
   return {
-    userRequests,
+    requests,
     editedFiles,
     lastEditOutsideTs,
     lastRequestTs,
@@ -295,11 +295,12 @@ function formatReason(data) {
   return reason ? `${event}: ${reason}` : event;
 }
 
-function buildNote({ data, gitPos, summary, redactSecrets }) {
+function buildNote({ reason, gitPos, summary, redactSecrets }) {
   const lines = [];
   const nowIso = new Date().toISOString();
-  const reason = cleanAndTruncate(formatReason(data), 80, redactSecrets);
-  lines.push(`Auto-saved: ${nowIso} (${reason})`);
+  const reasonText = typeof reason === "string" ? reason : "SessionEnd";
+  const cleanReason = cleanAndTruncate(reasonText, 80, redactSecrets);
+  lines.push(`Auto-saved: ${nowIso} (${cleanReason})`);
 
   if (gitPos && gitPos.branch) {
     const branch = cleanAndTruncate(gitPos.branch, 100, redactSecrets);
@@ -318,7 +319,7 @@ function buildNote({ data, gitPos, summary, redactSecrets }) {
     }
   }
 
-  const recentRequests = summary.userRequests.slice(-MAX_REQUESTS);
+  const recentRequests = summary.requests.slice(-MAX_REQUESTS);
   if (recentRequests.length > 0) {
     lines.push("Last requests:");
     for (const req of recentRequests) {
@@ -376,7 +377,7 @@ function writeAtomic(autoDir, destPath, content) {
   }
 }
 
-function run(raw) {
+function decide(event, { env = process.env, readSummary } = {}) {
   const {
     isHeadless,
     isInsideDir,
@@ -387,51 +388,83 @@ function run(raw) {
   } = require("../skills/handoff/scripts/handoff-config");
   const { redactSecrets } = require("../skills/handoff/scripts/check-note");
 
-  let data;
-  try {
-    data = JSON.parse(raw || "{}");
-  } catch {
-    return;
+  if (!event || typeof event !== "object" || Array.isArray(event)) return null;
+  if (isHeadless(env)) return null;
+
+  const config = loadConfig({ cwd: event.cwd, env });
+  if (!config.enabled || !config.autoSave) return null;
+
+  let rawSummary;
+  if (readSummary) {
+    rawSummary = readSummary(event.transcript, config);
+  } else {
+    const lines = readTranscriptTail(event.transcript);
+    if (lines.length === 0) return null;
+    rawSummary = parseTranscript(lines, config, isInsideDir);
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return;
-  if (isHeadless(process.env)) return;
+  if (!rawSummary || typeof rawSummary !== "object") return null;
 
-  const config = loadConfig({ cwd: data.cwd, env: process.env });
-  if (!config.enabled || !config.autoSave) return;
+  const summary = {
+    requests: Array.isArray(rawSummary.requests) ? rawSummary.requests : [],
+    editedFiles: Array.isArray(rawSummary.editedFiles) ? rawSummary.editedFiles : [],
+    lastReply: typeof rawSummary.lastReply === "string" ? rawSummary.lastReply : null,
+    lastEditOutsideTs: Number.isFinite(rawSummary.lastEditOutsideTs) ? rawSummary.lastEditOutsideTs : null,
+    lastRequestTs: Number.isFinite(rawSummary.lastRequestTs) ? rawSummary.lastRequestTs : null,
+  };
 
-  const lines = readTranscriptTail(data.transcript_path);
-  if (lines.length === 0) return;
-
-  const summary = parseTranscript(lines, config, isInsideDir);
-  if (summary.editedFiles.length === 0 && summary.userRequests.length < MAX_REQUESTS) {
-    return;
+  if (summary.editedFiles.length === 0 && summary.requests.length < MAX_REQUESTS) {
+    return null;
   }
 
   const realNoteMtimeMs = getRealNoteMtimeMs(resolveCurrentPointer, config);
   if (realNoteMtimeMs !== null) {
     const compareTs = summary.editedFiles.length > 0 ? summary.lastEditOutsideTs : summary.lastRequestTs;
     if (compareTs !== null && realNoteMtimeMs > compareTs) {
-      return;
+      return null;
     }
   }
 
   const gitPos = readGitPosition(config.projectRoot);
-  const content = buildNote({ data, gitPos, summary, redactSecrets });
-  const autoDir = resolveAutoDir(process.env);
-  const destPath = resolveAutoNotePath(config.projectRoot, process.env);
+  const content = buildNote({ reason: event.reason, gitPos, summary, redactSecrets });
+  const autoDir = resolveAutoDir(env);
+  const destPath = resolveAutoNotePath(config.projectRoot, env);
 
   writeAtomic(autoDir, destPath, content);
   pruneOldAutoNotes(autoDir);
+  return null;
 }
 
-let raw = "";
-process.stdin.on("error", () => process.exit(0));
-process.stdin.on("data", (d) => (raw += d));
-process.stdin.on("end", () => {
-  try {
-    run(raw);
-  } catch {
-    // Fail open: print nothing and never fail the session.
-  }
-  process.exit(0);
-});
+function main() {
+  let raw = "";
+  process.stdin.on("error", () => process.exit(0));
+  process.stdin.on("data", (d) => (raw += d));
+  process.stdin.on("end", () => {
+    try {
+      let data;
+      try {
+        data = JSON.parse(raw || "{}");
+      } catch {
+        process.exit(0);
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) process.exit(0);
+      const event = {
+        kind: "save",
+        sessionId: data.session_id,
+        transcript: data.transcript_path,
+        cwd: data.cwd,
+        isSubagent: Boolean(data.agent_id),
+        reason: formatReason(data),
+      };
+      decide(event, { env: process.env });
+    } catch {
+      // Fail open: print nothing and never fail the session.
+    }
+    process.exit(0);
+  });
+}
+
+if (require.main === module) {
+  main();
+}
+
+module.exports = { decide, buildNote, parseTranscript, readTranscriptTail };
