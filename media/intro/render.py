@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Deterministic renderer for the 59-second handoff intro video.
+"""Deterministic renderer for the 79-second handoff intro video.
 
 Dev-only script: requires Python Playwright, Chrome (overridable via --chrome
-or CHROME_PATH), and ffmpeg/ffprobe.
+or CHROME_PATH), ffmpeg/ffprobe, and gsap.min.js (npm pack gsap@3.15.1), passed
+with --gsap or GSAP_JS.
 
 What it does:
 1. Reads the embedded Archivo @font-face line from site/index.html (never prints it).
-2. Captures 1770 frames (59 s at 30 fps) into a temporary directory (never into the repo).
+2. Captures 2370 frames (79 s at 30 fps) into a temporary directory (never into the repo).
 3. Checks DOM layout: no overflow, every visible text element >= 28 px.
 4. Encodes:
    - site/intro.mp4 (H.264 + AAC sound from media/intro/audio.m4a, faststart, <= 3 MB)
@@ -40,10 +41,10 @@ SITE_HTML = REPO_ROOT / "site" / "index.html"
 WIDTH = 1280
 HEIGHT = 720
 FPS = 30
-DURATION_SEC = 59
+DURATION_SEC = 79
 TOTAL_FRAMES = FPS * DURATION_SEC
 WORKERS = 3
-POSTER_MS = 2500  # Opening scene, fully drawn
+POSTER_MS = 24500  # Logo and promise, fully drawn
 
 
 def extract_archivo_font_css(site_html: Path) -> str:
@@ -74,8 +75,9 @@ def check_layout(page: Any, sample_ms_list: list[int]) -> list[str]:
                 const range = document.createRange();
                 range.selectNodeContents(node);
                 const r = range.getBoundingClientRect();
-                const box = (el.closest('.note, .win, #cmds') || document.getElementById('stage')).getBoundingClientRect();
-                if (r.left < box.left || r.right > box.right + 1 || r.right > 1280) errs.push(`clipped sideways: "${text}"`);
+                const box = (el.closest('#note, #back, .win, .card, .ag, #cmds') || document.getElementById('stage')).getBoundingClientRect();
+                // The session bar is meant to slide off to the left when the next chat opens.
+                if ((r.left < box.left && !el.closest('#track')) || r.right > box.right + 1 || r.right > 1280) errs.push(`clipped sideways: "${text}"`);
               }
               return errs;
             }"""
@@ -105,11 +107,16 @@ def run_cmd(cmd: list[str]) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Render the handoff 59 s intro video.")
+    parser = argparse.ArgumentParser(description="Render the handoff 79 s intro video.")
     parser.add_argument(
         "--chrome",
         default=os.environ.get("CHROME_PATH", ""),
         help="Optional path to Chrome/Chromium executable (or set CHROME_PATH).",
+    )
+    parser.add_argument(
+        "--gsap",
+        default=os.environ.get("GSAP_JS", "gsap.min.js"),
+        help="Path to gsap.min.js (or set GSAP_JS).",
     )
     parser.add_argument(
         "--sheet-only",
@@ -144,6 +151,14 @@ def main() -> int:
             count=1,
             flags=re.DOTALL,
         )
+        gsap_js = Path(args.gsap).read_text(encoding="utf-8")
+        injected_html = re.sub(
+            r'<script id="gsap">.*?</script>',
+            lambda _: f"<script>{gsap_js}</script>",
+            injected_html,
+            count=1,
+            flags=re.DOTALL,
+        )
         stage_html = tmp_dir / "intro-stage.html"
         stage_html.write_text(injected_html, encoding="utf-8")
 
@@ -158,7 +173,7 @@ def main() -> int:
             page.evaluate("() => document.fonts.ready")
 
             # Check font sizes and bounds at steady-state points across every scene
-            samples = [2500, 8500, 13200, 16800, 20100, 25500, 31500, 34300, 41200, 48000, 49100, 52500, 58500]
+            samples = [1200, 2900, 13400, 18800, 24800, 30500, 33800, 37300, 43400, 51500, 55500, 63300, 70500, 78500]
             issues = check_layout(page, samples)
             if issues:
                 print("LAYOUT ISSUES DETECTED:", file=sys.stderr)
@@ -206,12 +221,12 @@ def main() -> int:
                 str(poster_out),
             ])
 
-        # Build contact sheet: 6 columns x 5 rows, <= 1200 px wide (6 * 200 = 1200)
+        # Build contact sheet: 6 columns x 7 rows, <= 1200 px wide (6 * 200 = 1200)
         run_cmd([
             "ffmpeg", "-y",
             "-framerate", "1",
             "-i", str(sheet_dir / "s_%02d.png"),
-            "-vf", "scale=200:-1,tile=6x5",
+            "-vf", "scale=200:-1,tile=6x7",
             "-frames:v", "1",
             str(sheet_out),
         ])

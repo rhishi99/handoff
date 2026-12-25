@@ -14,29 +14,29 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-SECONDS = 59
+SECONDS = 79
 RATE = 24000
 # (start ms, line). Times match the scenes in intro.html.
 LINES = [
-    (400, "Want a fresh Claude chat, without starting over?"),
-    (4200, "Say you're fixing a bug. Every time Claude replies, it re-reads the whole chat."),
-    (9200, "Every fix, every wrong turn. So long chats use more and more."),
-    (14000, "A new chat is lighter. But it remembers nothing."),
-    (17200, "So you explain it all again."),
-    (21100, "Handoff tells you when to stop."),
-    (23300, "At one hundred thousand tokens: finish this step."),
-    (26700, "At one thirty: start nothing new."),
-    (29200, "At one fifty, new work is paused."),
-    (32500, "Now, type one command."),
-    (34600, "Claude writes a short note."),
-    (36500, "First, what's done."),
-    (38100, "Then, what didn't work."),
-    (39800, "And last, what's next."),
-    (42300, "Open a new chat, and say: continue."),
-    (45000, "It knows the next step, and which fix already failed."),
-    (49100, "Forgot? A backup is saved, and your next chat gets it."),
-    (53500, "It's free, and installs with two commands."),
-    (56200, "So your next chat starts where this one stopped."),
+    (500, "Long AI chats get heavy. New ones forget everything."),
+    (5000, "Every time your agent replies, it reads the whole chat again."),
+    (9400, "So the longer you work, the more each reply has to read."),
+    (14600, "Start a new chat, and you explain it all over again."),
+    (20200, "Handoff takes care of that, automatically."),
+    (23000, "There's no command to type."),
+    (26200, "At one hundred thousand tokens, it tells your agent to finish the step."),
+    (30900, "At one thirty, to start nothing new."),
+    (33900, "At one fifty, it pauses new work, and your agent writes a note."),
+    (38600, "What's done."),
+    (40200, "What didn't work."),
+    (41900, "And what's next."),
+    (44400, "Open a new chat, and it's pointed straight to that note."),
+    (48600, "So it won't repeat the fix that failed."),
+    (52600, "Closed early? A backup was already saved."),
+    (56800, "Handoff also spots unsaved git work, flags old notes, and finds commands that keep failing."),
+    (64400, "The note works in Codex, Gemini, Antigravity, Cursor, Copilot, and OpenCode too."),
+    (71500, "It's free, and installs with two commands."),
+    (74500, "Then open a new chat, and keep going."),
 ]
 
 
