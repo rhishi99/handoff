@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic renderer for the 79-second handoff intro video.
+"""Deterministic renderer for the 108-second handoff intro video.
 
 Dev-only script: requires Python Playwright, Chrome (overridable via --chrome
 or CHROME_PATH), ffmpeg/ffprobe, and gsap.min.js (npm pack gsap@3.15.1), passed
@@ -7,12 +7,12 @@ with --gsap or GSAP_JS.
 
 What it does:
 1. Reads the embedded Archivo @font-face line from site/index.html (never prints it).
-2. Captures 2370 frames (79 s at 30 fps) into a temporary directory (never into the repo).
-3. Checks DOM layout: no overflow, every visible text element >= 28 px.
+2. Captures 3240 frames (108 s at 30 fps) into a temporary directory (never into the repo).
+3. Checks DOM layout: no overflow, every visible text element >= 28 px (the recorded terminal is exempt).
 4. Encodes:
-   - site/intro.mp4 (H.264 + AAC sound from media/intro/audio.m4a, faststart, <= 3 MB)
+   - site/intro.mp4 (H.264 + AAC sound from media/intro/audio.m4a, faststart, <= 8 MB)
    - site/intro-poster.png (<= 150 KB)
-   - assets/intro.gif (800 px wide, loops, silent, <= 5 MB)
+   - assets/intro.gif (640 px wide, loops, silent, <= 5 MB)
    - ~/.claude/detached/handoff-docs-preview/intro-sheet.png (every 2 s, 6 cols, <= 1200 px wide)
 5. Reports ffprobe duration/dimensions/codec and output file sizes.
 
@@ -41,10 +41,10 @@ SITE_HTML = REPO_ROOT / "site" / "index.html"
 WIDTH = 1280
 HEIGHT = 720
 FPS = 30
-DURATION_SEC = 79
+DURATION_SEC = 108
 TOTAL_FRAMES = FPS * DURATION_SEC
 WORKERS = 3
-POSTER_MS = 24500  # Logo and promise, fully drawn
+POSTER_MS = 33800  # Logo and promise, fully drawn
 
 
 def extract_archivo_font_css(site_html: Path) -> str:
@@ -69,15 +69,14 @@ def check_layout(page: Any, sample_ms_list: list[int]) -> list[str]:
               while ((node = walker.nextNode())) {
                 const text = node.nodeValue.trim();
                 const el = node.parentElement;
-                if (!text || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+                if (!text || el.closest('#cam') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
                 const size = parseFloat(getComputedStyle(el).fontSize);
                 if (size < 27.9) errs.push(`font ${size}px < 28px on "${text}"`);
                 const range = document.createRange();
                 range.selectNodeContents(node);
                 const r = range.getBoundingClientRect();
-                const box = (el.closest('#note, #back, .win, .card, .ag, #cmds') || document.getElementById('stage')).getBoundingClientRect();
-                // The session bar is meant to slide off to the left when the next chat opens.
-                if ((r.left < box.left && !el.closest('#track')) || r.right > box.right + 1 || r.right > 1280) errs.push(`clipped sideways: "${text}"`);
+                const box = (el.closest('.win, .src, .pl, #cmds') || document.getElementById('stage')).getBoundingClientRect();
+                if (r.left < box.left || r.right > box.right + 1 || r.right > 1280) errs.push(`clipped sideways: "${text}"`);
               }
               return errs;
             }"""
@@ -107,7 +106,7 @@ def run_cmd(cmd: list[str]) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Render the handoff 79 s intro video.")
+    parser = argparse.ArgumentParser(description="Render the handoff 108 s intro video.")
     parser.add_argument(
         "--chrome",
         default=os.environ.get("CHROME_PATH", ""),
@@ -159,6 +158,8 @@ def main() -> int:
             count=1,
             flags=re.DOTALL,
         )
+        # The temporary page loads terminal.js and the logos from the repository.
+        injected_html = injected_html.replace("<head>", f'<head><base href="{SCRIPT_DIR.as_uri()}/">', 1)
         stage_html = tmp_dir / "intro-stage.html"
         stage_html.write_text(injected_html, encoding="utf-8")
 
@@ -173,7 +174,7 @@ def main() -> int:
             page.evaluate("() => document.fonts.ready")
 
             # Check font sizes and bounds at steady-state points across every scene
-            samples = [1200, 2900, 13400, 18800, 24800, 30500, 33800, 37300, 43400, 51500, 55500, 63300, 70500, 78500]
+            samples = [3500, 6800, 11900, 20500, 28500, 33800, 37000, 41000, 50000, 57000, 60000, 64500, 66500, 70000, 73000, 76500, 81000, 84000, 86000, 88500, 97000, 107500]
             issues = check_layout(page, samples)
             if issues:
                 print("LAYOUT ISSUES DETECTED:", file=sys.stderr)
@@ -221,18 +222,18 @@ def main() -> int:
                 str(poster_out),
             ])
 
-        # Build contact sheet: 6 columns x 7 rows, <= 1200 px wide (6 * 200 = 1200)
+        # Build contact sheet: 6 columns x 9 rows, <= 1200 px wide (6 * 200 = 1200)
         run_cmd([
             "ffmpeg", "-y",
             "-framerate", "1",
             "-i", str(sheet_dir / "s_%02d.png"),
-            "-vf", "scale=200:-1,tile=6x7",
+            "-vf", "scale=200:-1,tile=6x9",
             "-frames:v", "1",
             str(sheet_out),
         ])
 
         if not args.sheet_only:
-            # Encode MP4: H.264, yuv420p, faststart, sound, <= 3 MB
+            # Encode MP4: H.264, yuv420p, faststart, sound, <= 8 MB
             run_cmd([
                 "ffmpeg", "-y",
                 "-framerate", str(FPS),
@@ -248,19 +249,19 @@ def main() -> int:
                 str(mp4_out),
             ])
 
-            # Encode GIF: 800 px wide, loops, <= 5 MB, readable flat text
+            # Encode GIF: 640 px wide, loops, <= 5 MB, readable flat text
             palette = tmp_dir / "palette.png"
             run_cmd([
                 "ffmpeg", "-y",
                 "-i", str(mp4_out),
-                "-vf", "fps=10,scale=800:-1:flags=lanczos,palettegen=max_colors=64:stats_mode=diff",
+                "-vf", "fps=5,scale=640:-1:flags=lanczos,palettegen=max_colors=64:stats_mode=diff",
                 str(palette),
             ])
             run_cmd([
                 "ffmpeg", "-y",
                 "-i", str(mp4_out),
                 "-i", str(palette),
-                "-filter_complex", "fps=10,scale=800:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle",
+                "-filter_complex", "fps=5,scale=640:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle",
                 "-loop", "0",
                 str(gif_out),
             ])
