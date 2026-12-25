@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Forgot to hand off? It is already saved.</strong><br><span>A local session-handoff plugin and token guard for Claude Code developers.</span>
+  <strong>Forgot to hand off? It is already saved.</strong><br><span>A local session-handoff skill and token guard for Claude Code, with hook adapters for Codex CLI, Antigravity, and Copilot CLI.</span>
 </p>
 
 <p align="center">
@@ -60,8 +60,8 @@ claude plugin install handoff@handoff-marketplace
 <summary><strong>Install via npm or a repo clone instead</strong></summary>
 
 ```bash
-npx @rhishi99/handoff@0.4.0 install
-# or global: npm install -g @rhishi99/handoff@0.4.0 && handoff install
+npx @rhishi99/handoff@0.5.0 install
+# or global: npm install -g @rhishi99/handoff@0.5.0 && handoff install
 # or clone:  node scripts/install.js
 ```
 
@@ -123,7 +123,20 @@ A step is one model call, such as one tool use.
 | 200-300k | 219k | 2.9x |
 | over 300k | 333k | 4.5x (only 26 steps) |
 
-> **What this does not show:** handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens. It cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long.
+> **What this does not show:** handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens. It cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long, which is the case the limits table below shows.
+
+**How long your limits could last\***
+
+Say you work at a pace that uses up each limit just as it resets. Restart at 150k instead of letting sessions grow, and the same limit would last this long.
+
+| Without handoff, sessions grow to | 5-hour limit lasts | Weekly limit lasts |
+| --- | --- | --- |
+| 200k | about 5 h 5 min | about 7 days |
+| 300k | about 5 h 40 min | about 8 days |
+| 500k | about 7 h 20 min | about 10 days |
+| 900k | about 10 h 50 min | about 15 days |
+
+\* An estimate from a model, not a measurement. It uses the average step of 351 of one developer's Claude Code sessions, and few of those ran past 300k. It assumes limits count tokens in proportion to API prices on current Opus and Sonnet. Anthropic publishes no formula, and users have reported the rate changing. The 5-hour column applies to Pro and Max; Ultra has no 5-hour limit.
 
 <details>
 <summary><strong>Method and measuring your own sessions</strong></summary>
@@ -148,9 +161,22 @@ Run `/handoff:learnings` (plugin), `/handoff-learnings` (copied install), or `ha
 
 Zero configuration works out of the box. All 20 keys resolve across env, plugin `userConfig`, project JSON, user JSON, and defaults. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
-## Agent support
+## Other agents
 
-Token warnings, auto-save, the gate, and Learnings work in Claude Code only. Other agents get `skills/handoff/` only via `node scripts/install.js --agent <name>`. See [docs/AGENT-SUPPORT.md](docs/AGENT-SUPPORT.md).
+<p align="center">
+  <img src="assets/agents.svg" alt="Claude Code, Codex CLI, Antigravity, GitHub Copilot CLI, Gemini CLI, Cursor and OpenCode" width="100%">
+</p>
+
+Hook adapters also work in Codex CLI, Antigravity, and Copilot CLI, where each agent's documented hooks allow it. All agents share the same config file and auto-save folder under `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/`.
+
+```bash
+node scripts/install.js --agent <name> --hooks
+# or via npm: npx @rhishi99/handoff@0.5.0 install --agent <name> --hooks
+```
+
+The new adapters were tested with made-up input, not in a real run of those agents, and Learnings stays Claude Code only. Gemini CLI, Cursor, and OpenCode get `skills/handoff/` only (omit `--hooks`). See the feature table in [docs/AGENT-SUPPORT.md](docs/AGENT-SUPPORT.md).
+
+<sub>Names and logos belong to their owners. handoff is an independent project, not affiliated with, endorsed by or sponsored by any of them.</sub>
 
 ## Troubleshooting
 

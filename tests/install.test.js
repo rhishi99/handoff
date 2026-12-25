@@ -433,3 +433,32 @@ test("--no-auto-save omits auto-save hook and removes prior install while preser
     fs.rmSync(target, { recursive: true, force: true });
   }
 });
+
+test("refuses a settings.json whose hooks have an unexpected shape and leaves it untouched", () => {
+  const foreign = { type: "command", command: "other-tool" };
+  const cases = [
+    { hooks: { PreToolUse: foreign } },
+    { hooks: { SessionStart: foreign } },
+    { hooks: { PreCompact: "other-tool" } },
+    { hooks: [foreign] },
+    { hooks: "other-tool" },
+  ];
+  for (const data of cases) {
+    const target = makeTarget();
+    try {
+      const sp = path.join(target, "settings.json");
+      const raw = JSON.stringify(data);
+      fs.writeFileSync(sp, raw);
+      for (const extra of [[], ["--uninstall"]]) {
+        const r = runInstall(["--target", target, ...extra]);
+        assert.notEqual(r.status, 0, `${raw} ${extra}`);
+        assert.match(r.stderr, /Refusing to modify/);
+        assert.equal(fs.readFileSync(sp, "utf8"), raw);
+      }
+      // Refused before anything else is written
+      assert.deepEqual(fs.readdirSync(target), ["settings.json"]);
+    } finally {
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+  }
+});

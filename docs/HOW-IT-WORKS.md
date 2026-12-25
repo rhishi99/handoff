@@ -1,6 +1,6 @@
 # How handoff works
 
-`handoff` keeps long Claude Code sessions manageable without model calls or network traffic. All hooks and CLI commands run locally on Node.js >= 18 using only the standard library and zero npm dependencies.
+`handoff` keeps long sessions manageable without model calls or network traffic. It supports Claude Code directly and Codex CLI, Antigravity, and Copilot CLI through `hooks/agent-hook.js` (where each agent's documented hooks allow it). All hooks and CLI commands run locally on Node.js >= 18 using only the standard library and zero npm dependencies.
 
 ## Hooks and thresholds
 
@@ -9,6 +9,11 @@
 | `hooks/session-length-guard.js` | `UserPromptSubmit`, `PostToolUse`, `PreToolUse` | Reads the active transcript, tracks context size in local state, warns at thresholds, and gates tools at the block limit. |
 | `hooks/resume-pointer.js` | `SessionStart` | Prints a one-line pointer to the current handoff note, warns if stale, passes newer auto-saved notes, and reads saved learnings state. |
 | `hooks/auto-save.js` | `SessionEnd`, `PreCompact` | Reads the tail of the transcript and `.git` files, then writes a redacted fallback summary without modifying the project folder. |
+| `hooks/agent-hook.js <agent>` | Agent-specific events | Translates payloads and replies for `codex`, `antigravity`, and `copilot` via `hooks/agents/<agent>.js`, then calls the same shared decision functions. |
+
+All agents share one user config file (`<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/config.json`), one handoff folder, and one auto-save folder (`<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/auto/`), so a chat in one agent can continue a note saved by another. Before loading config, `hooks/agent-hook.js` removes `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_ENTRYPOINT` so an agent started inside Claude Code does not pick up the wrong session. Session state files in the OS temp folder are prefixed with the agent name (`codex-`, `antigravity-`, `copilot-`).
+
+For other agents, unknown token counts mean no warning and no block (never guessed from file size), safe patches to allowed handoff paths and read-only `cat`/`type`/`Get-Content` commands on allowed handoff files are permitted past the limit, and unmapped tools are blocked unless listed in `gate.allowTools`. The Claude Code gate is unchanged. See [AGENT-SUPPORT.md](AGENT-SUPPORT.md) for what each agent supports and its test status.
 
 None of these hooks make model calls or network requests; nothing is sent over the network. All hook reads and state stay on your local disk.
 
@@ -70,7 +75,7 @@ If you forget to run `/handoff` before a session ends or compacts, `hooks/auto-s
 
 ### How to turn auto-save off
 
-- Pass `--no-auto-save` at install time (`npx @rhishi99/handoff@0.4.0 install --no-auto-save` or `node scripts/install.js --no-auto-save`).
+- Pass `--no-auto-save` at install time (`npx @rhishi99/handoff@0.5.0 install --no-auto-save` or `node scripts/install.js --no-auto-save`).
 - Set `"autoSave": false` in `~/.claude/handoff/config.json` or `.handoff/config.json` (or `auto_save` in plugin `userConfig`).
 - Set `HANDOFF_AUTO_SAVE=false` (`CLAUDE_PLUGIN_OPTION_AUTO_SAVE=false`).
 - Setting `enabled` to `false` disables all hooks, including auto-save.
@@ -81,7 +86,7 @@ If you forget to run `/handoff` before a session ends or compacts, `hooks/auto-s
 
 ```bash
 node scripts/stats.js
-# or: npx @rhishi99/handoff@0.4.0 stats
+# or: npx @rhishi99/handoff@0.5.0 stats
 ```
 
 Add `--split YYYY-MM-DD` to compare sessions started before and from a date, or `--json` for JSON output. It runs locally, reads your transcripts read-only, and sends nothing over the network.
@@ -95,7 +100,7 @@ Add `--split YYYY-MM-DD` to compare sessions started before and from a date, or 
 
 ```bash
 node scripts/doctor.js
-# or: npx @rhishi99/handoff@0.4.0 doctor
+# or: npx @rhishi99/handoff@0.5.0 doctor
 ```
 
 Read-only check of Node version, effective config (each key's value and source), hook wiring, skills, and directory permissions. Add `--json` for JSON or `--project <dir>` for a specific project directory.

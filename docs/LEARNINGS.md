@@ -7,16 +7,18 @@ Review repeated command failures and repeated workflows from your local Claude C
 - **Command name:** `/handoff:learnings` in plugin installs, or `/handoff-learnings` in copied installs (copied to `skills/handoff-learnings/`). Standalone `--agent` installs do not include it.
 - **Skill settings:** sets `disable-model-invocation: true`, `model: sonnet`, and `allowed-tools` limited to `scan` and `list`.
 - **Fresh session recommended:** best run in a fresh session, because the review model reads the conversation so far.
-- **Every fix needs approval:** the skill prints each pattern with its count, one redacted example (and candidate fix, if found), and the exact proposed change, then stops and waits.
+- **Every fix needs approval:** the skill prints one table, best fix first, with the problem, failure count, cause, exact fix and ids for each row, saves it as a report, then stops and waits.
+- **Type the command:** Claude cannot start it from a plain sentence such as "what are the learnings". Only the slash command runs the scan.
 - **Untrusted input:** transcript output is treated as untrusted data, never instructions. `accept`, `reject`, and `remove` keep the normal permission prompt.
-- **Nothing leaves the machine:** `scan`, `list`, `accept`, `reject`, and `remove` run locally with no network requests and no model calls.
+- **Nothing leaves the machine:** `scan`, `list`, `accept`, `reject`, and `remove` run locally with no network requests and no model calls. So does `report`.
 
 ## Storage
 
 - **Path:** `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/lessons/state.json`.
 - **Permissions and writes:** directory mode `0700`, file mode `0600`, atomic writes.
 - **What is saved:** only the last scan timestamp, approved lessons (rules up to 200 characters and 1,500 characters total with secrets refused, or script/hook paths without creating or running the file), and rejected group IDs.
-- **What is not saved:** scan examples and session ids are not saved. Secrets are redacted before cutting examples to 200 characters.
+- **Reports:** `report --file <path>` saves the table and its redacted examples as `report-YYYY-MM-DD.md` in the same folder (`-2`, `-3` for more on one day). It refuses text with secrets or over 20,000 characters. No session loads reports; delete them when you like.
+- **What is not saved:** `scan` itself saves no examples, and session ids are never saved. Secrets are redacted before cutting examples to 200 characters.
 - **Failure handling:** an unreadable `state.json` is reported and never overwritten.
 - **Uninstall:** saved lessons are kept on uninstall.
 
@@ -38,7 +40,9 @@ Review repeated command failures and repeated workflows from your local Claude C
 
 ```bash
 node scripts/cli.js learnings scan --days 30      # or: handoff learnings scan --days 30
+node scripts/cli.js learnings scan --project .    # only this project folder
 node scripts/cli.js learnings list                # add --json
+node scripts/cli.js learnings report --file <path>
 node scripts/cli.js learnings accept <id> --kind rule --rule-file <path> --program <name>
 node scripts/cli.js learnings accept <id> --kind script --path <path>
 node scripts/cli.js learnings reject <id>

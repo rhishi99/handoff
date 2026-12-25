@@ -12,6 +12,8 @@ Sources are evaluated per key from highest priority to lowest priority:
 4. **User config** (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/config.json`)
 5. **Built-in defaults**
 
+All agents share the same user config file (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/config.json`), project config file (`<projectRoot>/.handoff/config.json`), and auto-save folder (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/auto/`). When `hooks/agent-hook.js` runs for Codex CLI, Antigravity, or Copilot CLI, it removes `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_ENTRYPOINT` before loading config so an agent started from inside Claude Code does not inherit the wrong session's settings.
+
 If a higher-priority source supplies an invalid value (wrong type, unknown enum, non-positive or non-integer token count, empty `handoffDir`, or a project-restricted setting), that value is ignored and evaluation falls through to the next valid source, or to the key's default if no source provides a valid value. Invalid values never crash a hook.
 
 Malformed JSON files or non-object `gate` / `messages` values are treated as `{}`.
@@ -60,6 +62,12 @@ Relative paths that remain inside `projectRoot` (for example `notes/handoff`) ar
 - In environment variables and plugin options, booleans accept `"true"` or `"false"` (case-insensitive), token counts accept digit-only positive integers, and string arrays accept comma-separated strings.
 - `wrapTokens` is clamped to `<= blockTokens`, and `warnTokens` is clamped to `<= wrapTokens`.
 
+## Models with a smaller context window
+
+The defaults are fixed token counts, the same for every agent and model. If your model's context window is close to or below 150k, lower all three numbers so the pause comes before the window is full. For example, for a 128k window: `warnTokens` 50000, `wrapTokens` 65000, `blockTokens` 75000.
+
+The user config file applies to every agent. To change one agent only, set `HANDOFF_WARN_TOKENS`, `HANDOFF_WRAP_TOKENS` and `HANDOFF_BLOCK_TOKENS` in the environment that agent starts from.
+
 ## Message placeholders
 
 Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty templates use single-pass replacement (substituted values are never re-expanded; unknown placeholders are left unchanged):
@@ -82,7 +90,7 @@ Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty te
 - **Transcripts read (read-only):** `handoff stats` and `handoff learnings scan` read `.jsonl` files under `<CLAUDE_CONFIG_DIR || ~/.claude>/projects/`. `auto-save.js` and `session-length-guard.js` read the active session transcript. `resume-pointer.js` never scans transcripts.
 - **State saved locally:**
   - Auto-saved fallback summaries: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/auto/<hash>.md` (mode `0600`, 14-day retention, kept on uninstall).
-  - Learnings decisions and last scan time: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/lessons/state.json` (directory mode `0700`, file mode `0600`, atomic writes, kept on uninstall). Scan examples and session ids are not saved; unreadable or invalid files are reported and never overwritten.
+  - Learnings decisions and last scan time: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/lessons/state.json` (directory mode `0700`, file mode `0600`, atomic writes, kept on uninstall). Review reports (`report-YYYY-MM-DD.md`, with redacted examples) are saved in the same folder. Session ids are not saved; unreadable or invalid files are reported and never overwritten.
 - **Nothing leaves the machine:** hooks and CLI commands make no network requests; `scan`, `list`, `accept`, `reject`, and `remove` make no model calls.
 - **Approval required:** every learned rule, script, or hook needs your approval before anything is saved or changed. `accept` never creates or runs script/hook files.
 

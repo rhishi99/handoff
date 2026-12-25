@@ -24,6 +24,7 @@ const MAX_GROUPS = 20;
 const MAX_RULE_CHARS = 200;
 const MAX_TOTAL_RULES_CHARS = 1500;
 const MAX_ID_CHARS = 64;
+const MAX_REPORT_CHARS = 20000;
 const MIN_AFTER_USES = 20;
 const MIN_FAILURES = 3;
 const MIN_FAILURE_SESSIONS = 2;
@@ -99,9 +100,11 @@ function printHelp() {
       "  reject <id>                                     Hide a group from future scans",
       "  remove <id>                                     Remove an accepted lesson or rejection",
       "  list [--json]                                   Show active lessons and rejections",
+      "  report --file <path>                            Save a review table as a dated report",
       "",
       "Scan options:",
       "  --days <N>         Window in days (default: 30)",
+      "  --project <path>   Only the transcripts of this project folder",
       "  --dir <path>       Override transcript projects folder",
       "  --json             Print results as JSON",
       "",
@@ -170,6 +173,7 @@ function parseArgs(argv) {
     const opts = {
       days: DEFAULT_DAYS,
       dir: null,
+      project: null,
       json: false,
     };
 
@@ -201,12 +205,30 @@ function parseArgs(argv) {
         if (res.error) return { error: res.error };
         opts.dir = path.resolve(res.value);
         i = res.nextIndex;
+      } else if (flag === "--project") {
+        const res = readFlagValue(argv, flag, inlineValue, i);
+        if (res.error) return { error: res.error };
+        opts.project = path.resolve(res.value);
+        i = res.nextIndex;
       } else {
         return { error: "Unknown option. Run with --help for usage." };
       }
     }
 
+    if (opts.project && opts.dir) {
+      return { error: "Use --project or --dir, not both." };
+    }
     return { command, opts };
+  }
+
+  if (command === "report") {
+    if (argv.slice(1).some((a) => a === "-h" || a === "--help")) {
+      return { command: "help", opts: {} };
+    }
+    if (argv.length !== 3 || argv[1] !== "--file" || !argv[2]) {
+      return { error: "Usage: handoff learnings report --file <path>" };
+    }
+    return { command, opts: { file: path.resolve(argv[2]) } };
   }
 
   if (command === "list") {
@@ -324,7 +346,18 @@ function resolveConfigBase(env = process.env) {
 
 function resolveProjectsDir(opts, env = process.env) {
   if (opts && opts.dir) return opts.dir;
-  return path.join(resolveConfigBase(env), "projects");
+  const projects = path.join(resolveConfigBase(env), "projects");
+  if (!opts || !opts.project) return projects;
+  // Claude Code names a project's transcript folder after its path, with other characters as "-".
+  const name = opts.project.replace(/[^A-Za-z0-9]/g, "-");
+  let names = [];
+  try {
+    names = fs.readdirSync(projects);
+  } catch {}
+  // Windows paths can differ in case only, such as the drive letter.
+  const sameCase = process.platform !== "win32";
+  const found = names.find((n) => (sameCase ? n === name : n.toLowerCase() === name.toLowerCase()));
+  return path.join(projects, found || name);
 }
 
 function resolveLessonsDir(env = process.env) {
@@ -1305,6 +1338,39 @@ function removeDecision(id, env = process.env) {
   };
 }
 
+function saveReport(file, env = process.env, nowMs = Date.now()) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8").trim();
+  } catch {
+    return { error: `Could not read report file: ${file}` };
+  }
+  if (text.length === 0) return { error: "Report cannot be empty." };
+  if (text.length > MAX_REPORT_CHARS) {
+    return { error: `Report exceeds ${MAX_REPORT_CHARS} characters (${text.length}).` };
+  }
+  const secret = findSecretReason(text);
+  if (secret) return { error: `Report refused: ${secret}.` };
+
+  const lessonsDir = resolveLessonsDir(env);
+  const base = `report-${formatDateIso(nowMs)}`;
+  try {
+    fs.mkdirSync(lessonsDir, { recursive: true, mode: 0o700 });
+    for (let n = 1; ; n++) {
+      const reportPath = path.join(lessonsDir, n === 1 ? `${base}.md` : `${base}-${n}.md`);
+      try {
+        // "wx" fails when the file exists, so an earlier report is never overwritten.
+        fs.writeFileSync(reportPath, text + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
+        return { reportPath };
+      } catch (err) {
+        if (err.code !== "EEXIST") throw err;
+      }
+    }
+  } catch (err) {
+    return { error: `Could not save report in ${lessonsDir}: ${err.message}` };
+  }
+}
+
 function listDecisions(env = process.env) {
   const loaded = readStateFile(env);
   if (loaded.error) return { error: loaded.error };
@@ -1630,6 +1696,16 @@ async function main() {
     return;
   }
 
+  if (parsed.command === "report") {
+    const res = saveReport(parsed.opts.file, process.env);
+    if (res.error) {
+      console.error(res.error);
+      process.exit(1);
+    }
+    console.log(`Saved ${res.reportPath}`);
+    return;
+  }
+
   if (parsed.command === "list") {
     const res = listDecisions(process.env);
     if (res.error) {
@@ -1694,6 +1770,7 @@ module.exports = {
   removeDecision,
   resolveLessonsDir,
   resolveProjectsDir,
+  saveReport,
   scanLearnings,
   streamTranscriptFile,
   updateStateLastScan,

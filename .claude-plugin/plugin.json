@@ -1,6 +1,6 @@
 {
   "name": "handoff",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Standardized /handoff skill with auto-save, /handoff:learnings command review, token-aware session-length guard, and resume pointer hook for Claude Code.",
   "author": {
     "name": "rhishi99",

@@ -99,10 +99,12 @@ report="$state/REPORT.md"
 for step in "${steps[@]}"; do
   brief="$briefs/$step.md"; [ -f "$brief" ] || { say "no brief for $step"; continue; }
   base="$(g rev-parse HEAD)"; title="$(sed -n 's/^Commit: //p' "$brief")"
+  # Optional "Model:" line in a brief: helium for complex work, hydrogen for everyday work.
+  want="$(sed -n 's/^Model: //p' "$brief" | head -1)"; want="${want:-gemini-helium-high}"
   landed="$(g log --format='- %s' -8)"
   ok=0; feedback=""; reviewed=0; good_tree=""; good_pass=""
   for try in $(seq 1 $max_tries); do
-    pick_model gemini-helium-high gemini-4-hydrogen-high || {
+    pick_model $want gemini-4-hydrogen-high || {
       say "stop: no usable model after 8 hours"; echo "| $step | not finished: no usable model | - | - |" >>"$report"; exit 4; }
     say "$step try $try on $model"
     ask "$state/$step.try$try.log" $step_limit "$rules
