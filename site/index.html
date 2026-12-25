@@ -379,7 +379,7 @@ footer svg{display:block;width:min(100%,560px);height:auto}
   <div class="num-block" style="margin-top:clamp(32px,4vw,48px)">
     <h3>Measure your own sessions</h3>
     <p class="num-sub">Reads local Claude Code transcripts read-only and sends nothing. Add <code>--split YYYY-MM-DD</code> to compare before and after a date, or <code>--json</code> for JSON.</p>
-    <div class="cmd"><pre id="stats-cmd"><span>node scripts/stats.js</span><span>node scripts/stats.js --split 2026-12-23</span></pre><button type="button" class="copy" data-copy="stats-cmd" hidden><span>Copy stats commands</span></button></div>
+    <div class="cmd"><pre id="stats-cmd"><span>npx @rhishi99/handoff stats</span><span>npx @rhishi99/handoff stats --split 2026-12-23</span></pre><button type="button" class="copy" data-copy="stats-cmd" hidden><span>Copy stats commands</span></button></div>
   </div>
   <p class="method-note">Method: one developer, 507 interactive Claude Code sessions, 17,441 steps, 1.48 billion input tokens, 23 November to 23 December 2026; automated runs and subagent steps excluded; most sessions were already stopped early (median peak 109k). Restart figures are a model, not a measurement: the note takes 3 steps at full context with 3k output, and the new session writes 65k tokens to the 1-hour cache. <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Price weights</a>.</p>
 </div>
@@ -534,7 +534,7 @@ Last requests:
         <div class="meta"><p class="hook">Optional reminder<b>SessionStart (when learnings is true)</b></p></div>
         <div class="out"><p>Command review is due. Run /handoff:learnings.</p><p class="dim">Copied installs print /handoff-learnings instead. Accepted rules are added under: Command rules you approved with handoff learnings.</p></div>
       </div>
-      <div class="cmd"><pre id="learnings-cmd"><span>node scripts/cli.js learnings scan --days 30</span><span>node scripts/cli.js learnings list</span></pre><button type="button" class="copy" data-copy="learnings-cmd" hidden><span>Copy learnings commands</span></button></div>
+      <div class="cmd"><pre id="learnings-cmd"><span>npx @rhishi99/handoff learnings scan --days 30</span><span>npx @rhishi99/handoff learnings list</span></pre><button type="button" class="copy" data-copy="learnings-cmd" hidden><span>Copy learnings commands</span></button></div>
     </div>
     <div><h3>Review on demand, approve every change</h3>
       <p>Run <code>/handoff:learnings</code> (<code>/handoff-learnings</code> on copied installs) in a fresh session. It sets <code>disable-model-invocation: true</code>, <code>model: sonnet</code>, and limits <code>allowed-tools</code> to <code>scan</code> and <code>list</code>.</p>
@@ -582,12 +582,12 @@ Last requests:
   <div class="head split"><h2>Install it one way</h2><p class="lead">Pick one method. Running the plugin and a copied install together registers every hook twice.</p></div>
   <div class="method"><div><h3>Claude Code plugin</h3><p>Nothing to clone. The command is <code>/handoff:handoff</code>.</p></div>
     <div class="cmd"><pre id="c1"><span>claude plugin marketplace add rhishi99/handoff</span><span>claude plugin install handoff@handoff-marketplace</span></pre><button type="button" class="copy" data-copy="c1" hidden><span>Copy plugin commands</span></button></div></div>
-  <div class="method"><div><h3>Installer script</h3><p>Copies both skills and adds the hooks to your settings, keeping the hooks you have. Commands are <code>/handoff</code> and <code>/handoff-learnings</code>. Add <code>--dry-run</code> to preview, <code>--project</code> for one project, <code>--no-auto-save</code> to skip auto-save, or <code>--uninstall</code> to remove it.</p></div>
-    <div class="cmd"><pre id="c2"><span>git clone https://github.com/rhishi99/handoff.git</span><span>cd handoff</span><span>node scripts/install.js</span></pre><button type="button" class="copy" data-copy="c2" hidden><span>Copy installer commands</span></button></div></div>
+  <div class="method"><div><h3>npm installer</h3><p>Copies both skills and adds the hooks to your settings, keeping the hooks you have. Commands are <code>/handoff</code> and <code>/handoff-learnings</code>. Add <code>--dry-run</code> to preview, <code>--project</code> for one project, <code>--no-auto-save</code> to skip auto-save, or <code>--uninstall</code> to remove it.</p></div>
+    <div class="cmd"><pre id="c2"><span>npx @rhishi99/handoff install</span></pre><button type="button" class="copy" data-copy="c2" hidden><span>Copy installer command</span></button></div></div>
   <div class="method"><div><h3>Manual copy</h3><p>From a clone, copy the skills and hooks. Then merge <code>examples/settings.snippet.json</code> into <code>~/.claude/settings.json</code> yourself.</p></div>
-    <div class="cmd"><pre id="c3"><span>mkdir -p ~/.claude/skills</span><span>cp -r skills/handoff ~/.claude/skills/</span><span>cp -r skills/learnings ~/.claude/skills/handoff-learnings</span><span>cp -r hooks ~/.claude/</span></pre><button type="button" class="copy" data-copy="c3" hidden><span>Copy manual commands</span></button></div></div>
-  <div class="method"><div><h3>Check your setup</h3><p>Read-only check of Node, config, hooks, skills, and permissions. Exits <code>0</code> when healthy and <code>1</code> with fix hints. Shown with <code>node</code> until v0.3.0 is published to npm.</p></div>
-    <div class="cmd"><pre id="c4"><span>node scripts/doctor.js</span><span>node scripts/doctor.js --json</span></pre><button type="button" class="copy" data-copy="c4" hidden><span>Copy doctor commands</span></button></div></div>
+    <div class="cmd"><pre id="c3"><span>git clone https://github.com/rhishi99/handoff.git</span><span>cd handoff</span><span>mkdir -p ~/.claude/skills</span><span>cp -r skills/handoff ~/.claude/skills/</span><span>cp -r skills/learnings ~/.claude/skills/handoff-learnings</span><span>cp -r hooks ~/.claude/</span></pre><button type="button" class="copy" data-copy="c3" hidden><span>Copy manual commands</span></button></div></div>
+  <div class="method"><div><h3>Check your setup</h3><p>Read-only check of Node, config, hooks, skills, and permissions. Exits <code>0</code> when healthy and <code>1</code> with fix hints.</p></div>
+    <div class="cmd"><pre id="c4"><span>npx @rhishi99/handoff doctor</span><span>npx @rhishi99/handoff doctor --json</span></pre><button type="button" class="copy" data-copy="c4" hidden><span>Copy doctor commands</span></button></div></div>
 </div>
 </section>
 
@@ -636,7 +636,7 @@ Last requests:
       <tr><th scope="row">GitHub Copilot</th><td>Skill</td><td><code>copilot</code></td></tr>
     </tbody>
   </table>
-  <p class="after">Run <code>node scripts/install.js --agent codex</code>, or another name from the table. The files go to the folder each vendor documents. Whether each agent then picks the skill up by itself has not been tested.</p>
+  <p class="after">Run <code>npx @rhishi99/handoff install --agent codex</code>, or another name from the table. The files go to the folder each vendor documents. Whether each agent then picks the skill up by itself has not been tested.</p>
 </div>
 </section>
 </main>
