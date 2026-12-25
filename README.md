@@ -27,16 +27,18 @@
 
 <p align="center">
   <a href="https://rhishi99.github.io/handoff/intro.mp4">
-    <img src="assets/intro.gif" alt="59-second animated intro to handoff. Every reply re-reads your whole chat, so long chats use more and more tokens, but a new chat forgets everything and you explain it all again. handoff reminds you at 100k and 130k tokens and pauses new work at 150k. One command, /handoff:handoff, writes a short note: what is done, what did not work, and what is next. The new chat starts from that note. If you forget, a backup note is saved and your next chat gets it. Ends with the two plugin install commands." width="800">
+    <img src="assets/intro.gif" alt="Intro video for handoff. Every reply reads the whole chat again, so long chats use up limits faster. A real Claude Code session passes 100k, 130k and 150k tokens, handoff warns and then pauses new work, Claude writes a note, and a new chat carries on from it." width="800">
   </a><br>
-  <sub>59-second animated intro. Click to watch the MP4 with sound.</sub>
+  <sub>Intro video. Click to watch the MP4 with sound.</sub>
 </p>
 
 ## The problem
 
-- Long sessions re-read the whole history on every step (2.25x input tokens per step at 150-200k compared with 50-100k).
-- Closing a session loses what was decided and what failed.
-- People forget to write handoff notes before ending or compacting.
+Usage limits running out early? A common cause is long chats.
+
+- Every reply reads the whole chat again. One step at 150-200k tokens reads 2.25x the input of one at 50-100k. The [Claude Code docs](https://code.claude.com/docs/en/costs) say a session open for hours "can use far more of your plan limits than your activity suggests".
+- A new chat remembers nothing, so decisions are lost and failed fixes get tried again.
+- People forget to write a note before they close a chat or it is compacted.
 
 ## What handoff does
 
