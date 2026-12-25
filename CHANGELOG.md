@@ -4,11 +4,23 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 
 - `/handoff:learnings` now shows one table, best fix first, with a cause and an exact fix for every row, and merges patterns that share a cause.
 - `handoff learnings report --file <path>` saves that table as `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/lessons/report-YYYY-MM-DD.md` (file mode `0600`). It never overwrites a report and refuses secrets, empty text, and text over 20,000 characters.
 - `handoff learnings scan --project <path>` limits the scan to one project folder.
+- Shared hook entry (`hooks/agent-hook.js <agent>`) and adapters for Codex CLI (`hooks/agents/codex.js`), Antigravity (`hooks/agents/antigravity.js`), and Copilot CLI (`hooks/agents/copilot.js`), reusing the existing decision logic, config file, handoff folder, and auto-save folder (`<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/auto/`).
+- `hooks/agent-hook.js` strips `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_ENTRYPOINT` before loading config, prefixes temp session state files with the agent name, and never warns or blocks when token count is unknown.
+- `scripts/install.js --agent <name> --hooks` (with `--project`, `--target`, `--no-resume`, `--no-auto-save`, `--dry-run`, and `--uninstall`) copies scripts into `<agent config>/handoff/` and merges only our entries into the agent's hook file (backing up first and refusing unreadable files).
+- `scripts/doctor.js --agent <name>` checks installed skill files, hook scripts, and hook entries for `codex`, `antigravity`, and `copilot`.
+- Gate rules for other agents allow read-only `cat`, `type`, and `Get-Content` on allowed handoff files and safe `Patch` edits limited to allowed handoff paths (refusing deletes, moves, and unparseable patches), without changing the Claude Code gate.
+
+### Changed
+
+- Updated `docs/AGENT-SUPPORT.md` with the per-agent feature table (`yes`, `no`, `not verified`), official doc URLs and check dates, testing disclaimer (new adapters tested with made-up input only), and transcript stability warning.
+- Updated `README.md` (short "Other agents" section), `docs/INSTALL.md`, `docs/CONFIGURATION.md`, `docs/HOW-IT-WORKS.md`, `package.json`, and `.claude-plugin/plugin.json` for v0.5.0.
 
 ## [0.4.0] - 2026-12-25
 

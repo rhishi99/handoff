@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Forgot to hand off? It is already saved.</strong><br><span>A local session-handoff plugin and token guard for Claude Code developers.</span>
+  <strong>Forgot to hand off? It is already saved.</strong><br><span>A local session-handoff skill and token guard for Claude Code, with hook adapters for Codex CLI, Antigravity, and Copilot CLI.</span>
 </p>
 
 <p align="center">
@@ -60,8 +60,8 @@ claude plugin install handoff@handoff-marketplace
 <summary><strong>Install via npm or a repo clone instead</strong></summary>
 
 ```bash
-npx @rhishi99/handoff@0.4.0 install
-# or global: npm install -g @rhishi99/handoff@0.4.0 && handoff install
+npx @rhishi99/handoff@0.5.0 install
+# or global: npm install -g @rhishi99/handoff@0.5.0 && handoff install
 # or clone:  node scripts/install.js
 ```
 
@@ -148,9 +148,16 @@ Run `/handoff:learnings` (plugin), `/handoff-learnings` (copied install), or `ha
 
 Zero configuration works out of the box. All 20 keys resolve across env, plugin `userConfig`, project JSON, user JSON, and defaults. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
-## Agent support
+## Other agents
 
-Token warnings, auto-save, the gate, and Learnings work in Claude Code only. Other agents get `skills/handoff/` only via `node scripts/install.js --agent <name>`. See [docs/AGENT-SUPPORT.md](docs/AGENT-SUPPORT.md).
+Hook adapters also work in Codex CLI, Antigravity, and Copilot CLI, where each agent's documented hooks allow it. All agents share the same config file and auto-save folder under `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/`.
+
+```bash
+node scripts/install.js --agent <name> --hooks
+# or via npm: npx @rhishi99/handoff@0.5.0 install --agent <name> --hooks
+```
+
+The new adapters were tested with made-up input, not in a real run of those agents, and Learnings stays Claude Code only. Gemini CLI, Cursor, and OpenCode get `skills/handoff/` only (omit `--hooks`). See the feature table in [docs/AGENT-SUPPORT.md](docs/AGENT-SUPPORT.md).
 
 ## Troubleshooting
 

@@ -335,11 +335,11 @@ test("README.md links docs/CONFIGURATION.md and docs/AGENT-SUPPORT.md and every 
   assert.ok(scriptCount >= 3, "expected README.md to reference at least 3 scripts/ paths");
 });
 
-test("package.json is configured for public npm publishing as @rhishi99/handoff 0.4.0", () => {
+test("package.json is configured for public npm publishing as @rhishi99/handoff 0.5.0", () => {
   const pkg = readJson("package.json");
 
   assert.equal(pkg.name, "@rhishi99/handoff");
-  assert.equal(pkg.version, "0.4.0");
+  assert.equal(pkg.version, "0.5.0");
   assert.equal(Object.prototype.hasOwnProperty.call(pkg, "private"), false, "package.json must not have private");
   assert.deepEqual(pkg.bin, { handoff: "scripts/cli.js" });
   assert.ok(Array.isArray(pkg.files) && pkg.files.length > 0, "package.json must define files allow-list");
@@ -546,9 +546,35 @@ test("README.md, docs/CONFIGURATION.md, and docs/INSTALL.md document learnings, 
 test("CHANGELOG.md has release entries and Unreleased entry", () => {
   const content = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
   assert.match(content, /^##\s+\[?Unreleased\]?/im, "CHANGELOG.md must have an Unreleased entry");
+  assert.match(content, /^##\s+\[0\.5\.0\] - \d{4}-\d{2}-\d{2}\s*$/m, "CHANGELOG.md must have a dated ## [0.5.0] entry");
   assert.match(content, /^##\s+\[0\.4\.0\] - \d{4}-\d{2}-\d{2}\s*$/m, "CHANGELOG.md must have a dated ## [0.4.0] entry");
   assert.match(content, /^##\s+\[?0\.2\.0\]?/m, "CHANGELOG.md must have a 0.2.0 entry");
   assert.match(content, /^##\s+\[?0\.1\.2\]?/m, "CHANGELOG.md must have a 0.1.2 entry");
   assert.match(content, /^##\s+\[?0\.1\.1\]?/m, "CHANGELOG.md must have a 0.1.1 entry");
   assert.match(content, /^##\s+\[?0\.1\.0\]?/m, "CHANGELOG.md must have a 0.1.0 entry");
+});
+
+test("v0.5.0 docs cover Other agents and shared config and auto-save paths", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.match(readme, /^##\s+Other agents\b/m, "README.md must have an Other agents section");
+  assert.match(readme, /--agent\s+<name>\s+--hooks/, "README.md must show --agent <name> --hooks install command");
+  assert.doesNotMatch(
+    readme,
+    /Token warnings, auto-save, the gate, and Learnings work in Claude Code only/i,
+    "README.md must update the old Claude-Code-only claim"
+  );
+
+  for (const rel of ["docs/INSTALL.md", "docs/CONFIGURATION.md", "docs/HOW-IT-WORKS.md"]) {
+    const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.match(text, /all agents share/i, `${rel} must state that all agents share config and auto-save`);
+    assert.match(text, /handoff\/config\.json/, `${rel} must name handoff/config.json`);
+    assert.match(text, /handoff\/auto\//, `${rel} must name handoff/auto/`);
+  }
+
+  const installDoc = fs.readFileSync(path.join(ROOT, "docs", "INSTALL.md"), "utf8");
+  assert.match(installDoc, /--agent\s+<name>\s+--hooks/, "docs/INSTALL.md must document --agent <name> --hooks");
+  assert.match(installDoc, /doctor\s+--agent\s+<name>/, "docs/INSTALL.md must document doctor --agent <name>");
+
+  const howDoc = fs.readFileSync(path.join(ROOT, "docs", "HOW-IT-WORKS.md"), "utf8");
+  assert.match(howDoc, /hooks\/agent-hook\.js/, "docs/HOW-IT-WORKS.md must document hooks/agent-hook.js");
 });

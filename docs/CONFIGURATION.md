@@ -12,6 +12,8 @@ Sources are evaluated per key from highest priority to lowest priority:
 4. **User config** (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/config.json`)
 5. **Built-in defaults**
 
+All agents share the same user config file (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/config.json`), project config file (`<projectRoot>/.handoff/config.json`), and auto-save folder (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/auto/`). When `hooks/agent-hook.js` runs for Codex CLI, Antigravity, or Copilot CLI, it removes `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_ENTRYPOINT` before loading config so an agent started from inside Claude Code does not inherit the wrong session's settings.
+
 If a higher-priority source supplies an invalid value (wrong type, unknown enum, non-positive or non-integer token count, empty `handoffDir`, or a project-restricted setting), that value is ignored and evaluation falls through to the next valid source, or to the key's default if no source provides a valid value. Invalid values never crash a hook.
 
 Malformed JSON files or non-object `gate` / `messages` values are treated as `{}`.
