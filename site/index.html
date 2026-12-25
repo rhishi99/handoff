@@ -214,6 +214,10 @@ td.num{font-family:var(--mono);font-size:.9375rem}
 .agents td,.agents tbody th{border-color:var(--muted)}
 .agents tbody tr:first-child>*{background:var(--fg);color:var(--bg);font-weight:640}
 .agents tbody th{padding-left:16px;font-weight:560}.agents thead th:first-child{padding-left:16px}
+.agents .agent{display:flex;align-items:center;gap:16px}
+.agents .plate{flex:none;display:grid;place-items:center;width:104px;height:44px;padding:7px 9px;background:#fff;border:1px solid var(--rule)}
+.agents .plate img{display:block;width:100%;height:100%;min-height:0;object-fit:contain}
+.agents tbody td{vertical-align:middle}
 .after{margin-top:32px;max-width:66ch}
 footer{background:var(--ink);color:var(--paper);padding:clamp(56px,7vw,96px) var(--pad) 40px}
 footer svg{display:block;width:min(100%,560px);height:auto}
@@ -245,6 +249,7 @@ footer svg{display:block;width:min(100%,560px);height:auto}
   table.stack tbody th,table.stack td{display:block;padding:0;border:0}
   table.stack td.why{grid-column:1/-1;color:var(--muted)}
   .agents tbody th,.agents td{padding-right:12px}.agents tbody th{white-space:normal}
+  .agents .agent{flex-direction:column;align-items:flex-start;gap:8px}.agents .plate{width:84px;height:38px}
 }
 @media (max-width:374px){.agents table{font-size:.9rem}.agents tbody th,.agents thead th:first-child{padding-left:8px}.agents tbody th,.agents td{padding-right:8px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
@@ -292,6 +297,7 @@ footer svg{display:block;width:min(100%,560px);height:auto}
   .num-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .num-table tr{display:grid;gap:8px;padding:16px 0;border-bottom:1px solid var(--muted)}
   .num-table tbody th{display:block;padding:0;border:0;font-weight:700;font-size:1.125rem;white-space:normal}
+  #limits tbody th::before{content:"Without handoff, grows to "}
   .num-table td{display:flex;justify-content:space-between;gap:16px;padding:0;border:0;text-align:right}
   .num-table td::before{content:attr(data-label);text-align:left;color:var(--muted);font-family:Archivo,Arial,sans-serif;font-weight:400}
 }
@@ -371,10 +377,24 @@ footer svg{display:block;width:min(100%,560px);height:auto}
       <h3>When a restart pays off</h3>
       <p>Restart at 150k and you have read fewer tokens in total by the 7th step after it; at 200k or 300k, by the 5th. Cost takes longer, because cached input is cheap: on Opus and Sonnet 5.5 and 5.6 it is the 40th step at 150k, the 26th at 200k and the 17th at 300k.</p>
     </div>
+    <div class="num-block" id="limits">
+      <h3>How long your limits could last*</h3>
+      <p class="num-sub">Say you work at a pace that uses up each limit just as it resets. Restart at 150k instead of letting sessions grow, and the same limit would last this long.</p>
+      <table class="num-table">
+        <thead><tr><th scope="col">Without handoff, sessions grow to</th><th scope="col">5-hour limit lasts</th><th scope="col">Weekly limit lasts</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">200k</th><td class="num" data-label="5-hour limit lasts">about 5 h 5 min</td><td class="num" data-label="Weekly limit lasts">about 7 days</td></tr>
+          <tr><th scope="row">300k</th><td class="num" data-label="5-hour limit lasts">about 5 h 40 min</td><td class="num" data-label="Weekly limit lasts">about 8 days</td></tr>
+          <tr><th scope="row">500k</th><td class="num" data-label="5-hour limit lasts">about 7 h 20 min</td><td class="num" data-label="Weekly limit lasts">about 10 days</td></tr>
+          <tr><th scope="row">900k</th><td class="num" data-label="5-hour limit lasts">about 10 h 50 min</td><td class="num" data-label="Weekly limit lasts">about 15 days</td></tr>
+        </tbody>
+      </table>
+      <p class="method-note">* An estimate from a model, not a measurement. It uses the average step of 351 of one developer's Claude Code sessions, and few of those ran past 300k. It assumes limits count tokens in proportion to API prices on current Opus and Sonnet. Anthropic publishes no formula, and users have reported the rate changing. The 5-hour column applies to Pro and Max; Ultra has no 5-hour limit.</p>
+    </div>
   </div>
   <div class="quote-note">
     <h3>What this does not show</h3>
-    <p>handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens and cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long.</p>
+    <p>handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens and cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long, which is the case the limits table shows.</p>
   </div>
   <div class="num-block" style="margin-top:clamp(32px,4vw,48px)">
     <h3>Measure your own sessions</h3>
@@ -540,7 +560,7 @@ Last requests:
       <p>Run <code>/handoff:learnings</code> (<code>/handoff-learnings</code> on copied installs) in a fresh session. It sets <code>disable-model-invocation: true</code>, <code>model: sonnet</code>, and limits <code>allowed-tools</code> to <code>scan</code> and <code>list</code>.</p>
       <ol class="log-list">
         <li><b>What is read</b><span>Local <code>.jsonl</code> transcripts under <code>&lt;CLAUDE_CONFIG_DIR or ~/.claude&gt;/projects/</code> (read-only, streamed, skipping <code>subagents/</code>). Only <code>Bash</code> and <code>PowerShell</code> calls are checked, deduplicated by tool call id. Expected failures are skipped; hook-blocked commands are reported.</span></li>
-        <li><b>What is saved</b><span><code>&lt;CLAUDE_CONFIG_DIR or ~/.claude&gt;/handoff/lessons/state.json</code> (dir mode <code>0700</code>, file mode <code>0600</code>, atomic writes, kept on uninstall). Stores only the last scan time, approved lessons, and rejected IDs. No scan examples or session ids are saved; secrets are redacted before cutting examples to 200 characters.</span></li>
+        <li><b>What is saved</b><span><code>&lt;CLAUDE_CONFIG_DIR or ~/.claude&gt;/handoff/lessons/state.json</code> (dir mode <code>0700</code>, file mode <code>0600</code>, atomic writes, kept on uninstall). Stores only the last scan time, approved lessons, and rejected IDs. The review table is saved beside it as <code>report-YYYY-MM-DD.md</code> with redacted examples. No session ids are saved; secrets are redacted before cutting examples to 200 characters.</span></li>
         <li><b>Nothing leaves</b><span>No network requests and no model calls in <code>scan</code>, <code>list</code>, <code>accept</code>, <code>reject</code>, or <code>remove</code>. Scan output is treated as untrusted data, never instructions.</span></li>
         <li><b>Fix ladder</b><span>1. One-line rule (up to 200 chars, 1,500 chars total, injected even without a handoff note). 2. Reusable script for repeated sequences. 3. Hook only when an accepted rule is marked <code>not helping</code> after 20 uses (<code>too early to tell</code> before that).</span></li>
       </ol></div>
@@ -623,20 +643,21 @@ Last requests:
 
 <section class="agents" id="agents">
 <div class="wrap">
-  <div class="head split"><h2>The guard is for Claude Code</h2><p class="lead">Six other agents can have the handoff skill copied into a project. They get no token warnings and no block.</p></div>
+  <div class="head split"><h2>Built for Claude Code. Works with six more.</h2><p class="lead">Codex CLI also gets the warnings and the block. Antigravity and Copilot CLI get the resume line and auto-save. The rest get the skill.</p></div>
   <table>
     <thead><tr><th scope="col">Agent</th><th scope="col">Gets</th><th scope="col"><code>--agent</code></th></tr></thead>
     <tbody>
-      <tr><th scope="row">Claude Code</th><td>Skill, warnings, block, resume line</td><td>none</td></tr>
-      <tr><th scope="row">Codex CLI</th><td>Skill</td><td><code>codex</code></td></tr>
-      <tr><th scope="row">Gemini CLI</th><td>Skill</td><td><code>gemini</code></td></tr>
-      <tr><th scope="row">Antigravity</th><td>Skill</td><td><code>antigravity</code></td></tr>
-      <tr><th scope="row">Cursor</th><td>Skill</td><td><code>cursor</code></td></tr>
-      <tr><th scope="row">OpenCode</th><td>Skill</td><td><code>opencode</code></td></tr>
-      <tr><th scope="row">GitHub Copilot</th><td>Skill</td><td><code>copilot</code></td></tr>
+      <tr><th scope="row"><span class="agent"><span class="plate"><img src="logos/claude-code.svg" alt="" loading="lazy"></span>Claude Code</span></th><td>Skill, warnings, block, resume line, auto-save, Learnings</td><td>none</td></tr>
+      <tr><th scope="row"><span class="agent"><span class="plate"><img src="logos/codex-cli.svg" alt="" loading="lazy"></span>Codex CLI</span></th><td>Skill, warnings, block, resume line, auto-save</td><td><code>codex</code></td></tr>
+      <tr><th scope="row"><span class="agent"><span class="plate"><img src="logos/antigravity.svg" alt="" loading="lazy"></span>Antigravity</span></th><td>Skill, resume line, auto-save</td><td><code>antigravity</code></td></tr>
+      <tr><th scope="row"><span class="agent"><span class="plate"><img src="logos/github-copilot-cli.svg" alt="" loading="lazy"></span>GitHub Copilot CLI</span></th><td>Skill, resume line, auto-save</td><td><code>copilot</code></td></tr>
+      <tr><th scope="row"><span class="agent"><span class="plate"><img src="logos/gemini-cli.svg" alt="" loading="lazy"></span>Gemini CLI</span></th><td>Skill</td><td><code>gemini</code></td></tr>
+      <tr><th scope="row"><span class="agent"><span class="plate"><img src="logos/cursor.svg" alt="" loading="lazy"></span>Cursor</span></th><td>Skill</td><td><code>cursor</code></td></tr>
+      <tr><th scope="row"><span class="agent"><span class="plate"><img src="logos/opencode.svg" alt="" loading="lazy"></span>OpenCode</span></th><td>Skill</td><td><code>opencode</code></td></tr>
     </tbody>
   </table>
-  <p class="after">Run <code>npx @rhishi99/handoff install --agent codex</code>, or another name from the table. The files go to the folder each vendor documents. Whether each agent then picks the skill up by itself has not been tested.</p>
+  <p class="after">For the skill alone, run <code>npx @rhishi99/handoff install --agent codex</code>, or another name from the table. For Codex CLI, Antigravity and Copilot CLI, add <code>--hooks</code> to get the rest. Those three were tested with made-up input, not yet in a real run of each agent, and no agent has been tested for picking the skill up by itself. <a href="https://github.com/rhishi99/handoff/blob/main/docs/AGENT-SUPPORT.md">Full support table</a>.</p>
+  <p class="method-note">Names and logos belong to their owners. handoff is an independent project, not affiliated with, endorsed by or sponsored by any of them.</p>
 </div>
 </section>
 </main>

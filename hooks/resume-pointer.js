@@ -186,31 +186,21 @@ function getStaleWarning(ptr, config) {
   return `Stale: ${parts.join(", ")}. Verify before relying on it.`;
 }
 
-let raw = "";
-process.stdin.on("error", () => process.exit(0));
-process.stdin.on("data", (d) => (raw += d));
-process.stdin.on("end", () => {
-  let data = {};
-  try {
-    data = JSON.parse(raw || "{}");
-    if (!data || typeof data !== "object" || Array.isArray(data)) process.exit(0);
-  } catch {
-    process.exit(0);
-  }
-  const event = data.hook_event_name || "SessionStart";
+function decide(event, { env = process.env, skillCommand, learningsCommand } = {}) {
+  if (!event || typeof event !== "object" || Array.isArray(event)) return null;
   let config;
   let ptr;
   try {
-    config = loadConfig({ cwd: data.cwd, env: process.env });
-    if (!config.enabled || !config.resume) process.exit(0);
+    config = loadConfig({ cwd: event.cwd, env });
+    if (!config.enabled || !config.resume) return null;
     ptr = resolveCurrentPointer(config);
   } catch {
-    process.exit(0);
+    return null;
   }
 
-  const source = typeof data.source === "string" ? data.source : "";
+  const source = typeof event.reason === "string" ? event.reason : "";
   const canShowExtras = source !== "resume" && source !== "fork";
-  const autoInfo = canShowExtras ? readAutoNote(config.projectRoot, process.env) : { exists: false };
+  const autoInfo = canShowExtras ? readAutoNote(config.projectRoot, env) : { exists: false };
 
   let realNoteMtimeMs = null;
   if (ptr.exists && ptr.path) {
@@ -226,14 +216,14 @@ process.stdin.on("end", () => {
   let rulesBlock = null;
   if (canShowExtras) {
     try {
-      const stateInfo = readLessonsState(process.env);
+      const stateInfo = readLessonsState(env);
       if (stateInfo.ok) {
         if (config.learnings) {
           const isDue =
             stateInfo.lastScanMs === null ||
             Date.now() - stateInfo.lastScanMs > config.learningsEveryDays * MS_PER_DAY;
           if (isDue) {
-            const learningsCmd = process.env.CLAUDE_PLUGIN_ROOT ? "/handoff:learnings" : "/handoff-learnings";
+            const learningsCmd = learningsCommand || (env.CLAUDE_PLUGIN_ROOT ? "/handoff:learnings" : "/handoff-learnings");
             reminder = `Command review is due. Run ${learningsCmd}.`;
           }
         }
@@ -245,7 +235,7 @@ process.stdin.on("end", () => {
     }
   }
 
-  if (!ptr.exists && !showAuto && !reminder && !rulesBlock) process.exit(0);
+  if (!ptr.exists && !showAuto && !reminder && !rulesBlock) return null;
 
   let systemMessage;
   let additionalContext;
@@ -256,7 +246,7 @@ process.stdin.on("end", () => {
   } else if (ptr.exists) {
     let msg;
     if (config.messages.resume) {
-      const skillCmd = process.env.CLAUDE_PLUGIN_ROOT ? "/handoff:handoff" : "/handoff";
+      const skillCmd = skillCommand || (env.CLAUDE_PLUGIN_ROOT ? "/handoff:handoff" : "/handoff");
       msg = formatMessage(config.messages.resume, {
         tokens: "",
         limit: "",
@@ -293,15 +283,59 @@ process.stdin.on("end", () => {
     additionalContext = additionalContext ? `${additionalContext}\n\n${rulesBlock}` : rulesBlock;
   }
 
-  const output = {};
-  if (systemMessage) output.systemMessage = systemMessage;
-  if (additionalContext) {
-    output.hookSpecificOutput = {
-      hookEventName: event,
-      additionalContext,
-    };
-  }
+  return {
+    systemMessage: systemMessage || null,
+    context: additionalContext || null,
+    deny: null,
+  };
+}
 
-  console.log(JSON.stringify(output));
-  process.exit(0);
-});
+function main() {
+  let raw = "";
+  process.stdin.on("error", () => process.exit(0));
+  process.stdin.on("data", (d) => (raw += d));
+  process.stdin.on("end", () => {
+    try {
+      let data = {};
+      try {
+        data = JSON.parse(raw || "{}");
+        if (!data || typeof data !== "object" || Array.isArray(data)) process.exit(0);
+      } catch {
+        process.exit(0);
+      }
+      const hookEventName = data.hook_event_name || "SessionStart";
+      const event = {
+        kind: "session-start",
+        sessionId: data.session_id,
+        transcript: data.transcript_path,
+        cwd: data.cwd,
+        isSubagent: Boolean(data.agent_id),
+        reason: typeof data.source === "string" ? data.source : "",
+      };
+      const result = decide(event, { env: process.env });
+      if (!result) process.exit(0);
+
+      const output = {};
+      if (result.systemMessage) output.systemMessage = result.systemMessage;
+      if (result.context) {
+        output.hookSpecificOutput = {
+          hookEventName,
+          additionalContext: result.context,
+        };
+      }
+
+      if (output.systemMessage || output.hookSpecificOutput) {
+        console.log(JSON.stringify(output));
+      }
+    } catch {
+      // Fail open: print nothing and never fail the session.
+    }
+    process.exit(0);
+  });
+}
+
+if (require.main === module) {
+  main();
+}
+
+module.exports = { decide };

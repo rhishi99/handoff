@@ -10,7 +10,7 @@
 
 ## Who does the work
 
-Owner decision, 2026-12-23 (evening, replaces the same-day "Claude does the work" decision): the overnight agy chain in
-`.harness/chain/` builds `docs/plans/v0.3.0.md`, one task at a time. Claude reviews the result and handles the release.
+Owner decision, 2026-12-25: the agy chain in
+`.harness/chain/` builds `docs/plans/v0.5.0.md`, one task at a time. Claude reviews the result and handles the release.
 Do not start the old harness (`.harness/run.sh`); its queue is kept as history.
 Subagents: at most one running at a time in this repo (owner, 2026-12-23).

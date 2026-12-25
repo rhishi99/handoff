@@ -1827,3 +1827,76 @@ test("treats Claude Code empty-output and cwd-reset marker lines as no output", 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("scan --project reads only that project's transcripts", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const projectDir = path.join(tmp, "my_app.one");
+    const encoded = path.resolve(projectDir).replace(/[^A-Za-z0-9]/g, "-");
+    const fail = (id, command, sessionId) =>
+      callPair({ id, command, output: "boom", isError: true, sessionId, timestamp: new Date().toISOString() });
+    for (const [folder, cmd] of [[encoded, "minecmd"], [`${encoded}-other`, "othercmd"]]) {
+      writeJsonl(path.join(claudeDir, "projects", folder, "s1.jsonl"), [
+        ...fail(`${cmd}1`, cmd, `${cmd}-a`),
+        ...fail(`${cmd}2`, cmd, `${cmd}-a`),
+      ]);
+      writeJsonl(path.join(claudeDir, "projects", folder, "s2.jsonl"), fail(`${cmd}3`, cmd, `${cmd}-b`));
+    }
+
+    const all = runLearnings(["scan", "--json"], makeEnv(claudeDir));
+    assert.deepEqual(JSON.parse(all.stdout).groups.map((g) => g.program).sort(), ["minecmd", "othercmd"]);
+
+    const one = runLearnings(["scan", "--project", projectDir, "--json"], makeEnv(claudeDir));
+    assert.equal(one.status, 0, one.stderr);
+    assert.deepEqual(JSON.parse(one.stdout).groups.map((g) => g.program), ["minecmd"]);
+
+    const both = runLearnings(["scan", "--project", projectDir, "--dir", tmp], makeEnv(claudeDir));
+    assert.equal(both.status, 1);
+    assert.match(both.stderr, /--project.*--dir/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("report saves a dated file, never overwrites one, and refuses secrets, empty or oversized text", () => {
+  const tmp = makeTempDir();
+  try {
+    const claudeDir = path.join(tmp, "claude");
+    const lessonsDir = path.join(claudeDir, "handoff", "lessons");
+    const draft = path.join(tmp, "draft.md");
+    const save = (text) => {
+      fs.writeFileSync(draft, text, "utf8");
+      return runLearnings(["report", "--file", draft], makeEnv(claudeDir));
+    };
+    const reports = () =>
+      fs.existsSync(lessonsDir) ? fs.readdirSync(lessonsDir).filter((n) => n.startsWith("report-")) : [];
+
+    for (const bad of ["  \n", `| 1 | ${makeFakeGhToken()} |`, "x".repeat(20001)]) {
+      const res = save(bad);
+      assert.equal(res.status, 1);
+      assert.ok(res.stderr.trim().length > 0);
+      assert.deepEqual(reports(), []);
+    }
+
+    const first = save("| 1 | first |");
+    assert.equal(first.status, 0, first.stderr);
+    const second = save("| 1 | second |");
+    assert.equal(second.status, 0, second.stderr);
+
+    const names = reports();
+    assert.equal(names.length, 2);
+    for (const name of names) {
+      assert.match(name, /^report-\d{4}-\d{2}-\d{2}(-\d+)?\.md$/);
+      if (process.platform !== "win32") {
+        assert.equal(fs.statSync(path.join(lessonsDir, name)).mode & 0o777, 0o600);
+      }
+    }
+    const firstPath = first.stdout.trim().replace(/^Saved /, "");
+    assert.equal(fs.readFileSync(firstPath, "utf8"), "| 1 | first |\n");
+    assert.equal(fs.existsSync(path.join(lessonsDir, "state.json")), false);
+    assert.equal(runLearnings(["report"], makeEnv(claudeDir)).status, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
