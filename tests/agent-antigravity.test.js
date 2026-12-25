@@ -569,7 +569,25 @@ test("docs/AGENT-SUPPORT.md states Antigravity token count is not verified and o
 });
 
 test("antigravity removes its own expired temporary state files", () => {
-  const mod = require("../hooks/agents/antigravity");
+  // Private temp folder: other test files prune every old file in the shared one.
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-prune-"));
+  const modPath = require.resolve("../hooks/agents/antigravity");
+  const cached = require.cache[modPath];
+  const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+  let mod;
+  try {
+    for (const key of Object.keys(saved)) process.env[key] = tmpRoot;
+    delete require.cache[modPath];
+    mod = require(modPath);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    if (cached) require.cache[modPath] = cached;
+    else delete require.cache[modPath];
+  }
+  const STATE_DIR = path.join(tmpRoot, "claude-handoff-state");
   const proj = makeProject();
   const env = makeEnv();
   const sid = newSid("prune");
@@ -587,6 +605,6 @@ test("antigravity removes its own expired temporary state files", () => {
     assert.equal(fs.existsSync(expired), false);
     assert.equal(fs.existsSync(foreign), true);
   } finally {
-    for (const file of [expired, foreign]) fs.rmSync(file, { force: true });
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
