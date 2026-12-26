@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -13,7 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Intel macOS: the Apple-chip runners behind macos-latest often had no free capacity.
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
         node-version: [18, 22]
     steps:
       - uses: actions/checkout@v4
