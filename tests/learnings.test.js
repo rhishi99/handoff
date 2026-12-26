@@ -223,7 +223,7 @@ test("reports 3 failures in 2 sessions and omits 3 failures in 1 session", () =>
     const data2 = JSON.parse(res2.stdout);
     assert.equal(data2.groups[0].id, group.id);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -292,7 +292,7 @@ test("counts the same tool call id in two files only once", () => {
     assert.equal(data2.groups[0].count, 3);
     assert.equal(data2.groups[0].sessions, 2);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -531,7 +531,7 @@ test("excludes every expected-failure rule and still reports real errors", () =>
     const keys = data.groups.map((g) => `${g.program}:${g.kind}`).sort();
     assert.deepEqual(keys, ["grep:path", "pytest:usage"]);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -578,7 +578,7 @@ test("reports a command blocked by a hook even for grep or test runners", () => 
     assert.equal(data.groups[0].count, 3);
     assert.equal(data.groups[0].sessions, 2);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -652,7 +652,7 @@ test("redacts a secret that crosses the 200 character cut before truncating", ()
     assert.equal(res.stdout.includes("ghp_"), false);
     assert.equal(res.stdout.includes("sk-proj-"), false);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -692,7 +692,7 @@ test("finds repeated sequence of 3+ shapes in 3+ sessions, keeps longest, ignore
     assert.match(seq.id, /^[0-9a-f]{12}$/);
     assert.equal(res.stdout.includes("sess-1"), false);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -738,7 +738,7 @@ test("skips bad lines and handles empty or missing directories", () => {
     assert.equal(rText.status, 0, rText.stderr);
     assert.ok(rText.stdout.trim().length > 0);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -837,7 +837,7 @@ test("classifies error kinds, handles PowerShell, skips old files and caps at 20
     assert.equal(oldGroup.count, 5);
     assert.equal(oldGroup.sessions, 2);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -888,7 +888,7 @@ test("writes state.json atomically in CLAUDE_CONFIG_DIR/handoff/lessons without 
     assert.equal(fs.readFileSync(statePath, "utf8"), "{corrupt json");
     assert.match(res3.stderr, /state\.json/i);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -917,7 +917,7 @@ test("works when copied to skills/handoff-learnings beside skills/handoff with n
     assert.equal(data.groups.length, 1);
     assert.equal(data.groups[0].kind, "not-found");
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -948,7 +948,7 @@ test("cli.js forwards handoff learnings scan and --help lists learnings", () => 
     const data = JSON.parse(res.stdout);
     assert.deepEqual(data.groups, []);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1010,7 +1010,7 @@ test("reject hides failure groups and sequences from later scans, and remove res
     assert.equal(afterRemove.groups[0].id, failId);
     assert.equal(afterRemove.sequences.length, 0);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1085,7 +1085,7 @@ test("accept saves clean one-line rule, removes control chars, supports script/h
     const remUnknown = runLearnings(["remove", "nope999"], env);
     assert.notEqual(remUnknown.status, 0);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1170,7 +1170,7 @@ test("refuses rule with secret, second line, over 200 chars, empty, or total ove
     const replaceOk8 = runLearnings(["accept", "ok8", "--kind", "rule", "--rule-file", rule100], env);
     assert.equal(replaceOk8.status, 0, replaceOk8.stderr);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1223,7 +1223,7 @@ test("broken state.json is reported and never overwritten by any command", () =>
       assert.equal(fs.readFileSync(statePath, "utf8"), raw);
     }
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1343,7 +1343,7 @@ test("scan shows before and after failure rates per 100 uses with fixed dates", 
     assert.match(textRes.stdout, /not helping/);
     assert.match(textRes.stdout, /suggest hook/i);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1384,7 +1384,7 @@ test("cli.js forwards learnings accept, list, reject, and remove", () => {
     });
     assert.equal(rem.status, 0, rem.stderr);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1493,7 +1493,7 @@ test("skips leading cd, pushd, and Set-Location segments before classifying, sha
     assert.equal(data.sequences.length, 1, JSON.stringify(data.sequences, null, 2));
     assert.deepEqual(data.sequences[0].shapes, ["node step1.js", "node step2.js", "node step3.js"]);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1561,7 +1561,7 @@ test("excludes test runner failing output even when it contains 'blocked by', wh
     assert.equal(data.groups[0].program, "npm");
     assert.equal(data.groups[0].kind, "blocked");
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1647,7 +1647,7 @@ test("leaves out tool calls whose own timestamp is older than --days even in a r
       ["freshcli", "stalecli"]
     );
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1690,7 +1690,7 @@ test("keeps tool result text in memory only when is_error is true", async () => 
     assert.equal(session.resultsById.get("tu_bash_err").isError, true);
     assert.match(session.resultsById.get("tu_bash_err").output, /unknown option --bad/);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1824,7 +1824,7 @@ test("treats Claude Code empty-output and cwd-reset marker lines as no output", 
       ["grep:other", "grep:path"]
     );
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1855,7 +1855,7 @@ test("scan --project reads only that project's transcripts", () => {
     assert.equal(both.status, 1);
     assert.match(both.stderr, /--project.*--dir/);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -1897,6 +1897,6 @@ test("report saves a dated file, never overwrites one, and refuses secrets, empt
     assert.equal(fs.existsSync(path.join(lessonsDir, "state.json")), false);
     assert.equal(runLearnings(["report"], makeEnv(claudeDir)).status, 1);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
