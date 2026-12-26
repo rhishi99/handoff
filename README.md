@@ -29,7 +29,11 @@
 
 <p align="center"><img src="assets/terminal-demo.svg" alt="Terminal demo of handoff default thresholds: warns at 100k tokens, blocks non-handoff tools at 150k with override length adding 30k, runs /handoff to write .handoff/CURRENT.md and a dated log, and prints a one-line SessionStart resume pointer in the next session." width="860"></p>
 
-<p align="center"><a href="https://youtu.be/Yxz-NH8A3is">Watch the 2-minute video</a></p>
+<p align="center">
+  <a href="https://youtu.be/a8ODlwq9NRE"><img src="https://i.ytimg.com/vi/a8ODlwq9NRE/maxresdefault.jpg" alt="Watch the 46-second quick start on YouTube" width="49%"></a>
+  <a href="https://youtu.be/Yxz-NH8A3is"><img src="https://i.ytimg.com/vi/Yxz-NH8A3is/maxresdefault.jpg" alt="Watch the 2-minute video on YouTube: why limits run out early" width="49%"></a>
+</p>
+<p align="center">Watch on YouTube: <a href="https://youtu.be/a8ODlwq9NRE">46-second quick start</a> &#183; <a href="https://youtu.be/Yxz-NH8A3is">2-minute video</a></p>
 
 ## Why handoff
 Usage limits running out early? A common cause is long chats.
