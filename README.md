@@ -29,6 +29,8 @@
 
 <p align="center"><img src="assets/terminal-demo.svg" alt="Terminal demo of handoff default thresholds: warns at 100k tokens, blocks non-handoff tools at 150k with override length adding 30k, runs /handoff to write .handoff/CURRENT.md and a dated log, and prints a one-line SessionStart resume pointer in the next session." width="860"></p>
 
+<p align="center"><a href="https://youtu.be/Yxz-NH8A3is">Watch the 2-minute video</a></p>
+
 ## Why handoff
 Usage limits running out early? A common cause is long chats.
 
