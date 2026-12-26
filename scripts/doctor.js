@@ -6,21 +6,64 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { CONFIG_KEYS, loadConfig } = require("../skills/handoff/scripts/handoff-config");
-const { GUARD_NAME, RESUME_NAME, AUTO_SAVE_NAME, handlerMatchesScript } = require("./install");
+const {
+  GUARD_NAME,
+  RESUME_NAME,
+  AUTO_SAVE_NAME,
+  AGENT_OPTIONS_NAME,
+  AGENTS,
+  VALID_AGENT_NAMES,
+  HOOK_ADAPTERS,
+  VALID_HOOK_AGENT_NAMES,
+  handlerMatchesScript,
+  resolveHomeDir,
+  resolveAgentInstallPaths,
+  getAgentHookScriptFiles,
+  parseAgentHookCommand,
+  takeCommandToken,
+  isNodeExecutable,
+} = require("./install");
 
 const CONFIG_KEY_MAP = new Map(CONFIG_KEYS.map((def) => [def.key, def]));
 const NESTED_GROUPS = new Set(["gate", "messages"]);
 
+function parseAgentArg(raw) {
+  if (!raw || raw.startsWith("--")) {
+    console.error(`Missing value for --agent. Valid agents: ${VALID_AGENT_NAMES.join(", ")}`);
+    process.exit(1);
+  }
+  const key = raw.toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(AGENTS, key)) {
+    console.error(
+      `Unknown agent: ${raw}. Agents with hook adapters: ${VALID_HOOK_AGENT_NAMES.join(", ")} (omit --agent for Claude Code)`
+    );
+    process.exit(1);
+  }
+  if (!Object.prototype.hasOwnProperty.call(HOOK_ADAPTERS, key)) {
+    console.error(
+      `doctor --agent is not available for ${AGENTS[key].label} (${key}): no hook adapter yet. Agents with hook adapters: ${VALID_HOOK_AGENT_NAMES.join(", ")}`
+    );
+    process.exit(1);
+  }
+  return key;
+}
+
 function parseArgs(argv) {
-  const opts = { json: false, project: null };
+  const opts = { json: false, project: null, agent: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--json") {
       opts.json = true;
     } else if (arg === "--project" && argv[i + 1]) {
       opts.project = path.resolve(argv[++i]);
+    } else if (arg === "--agent") {
+      opts.agent = parseAgentArg(argv[++i]);
+    } else if (arg.startsWith("--agent=")) {
+      opts.agent = parseAgentArg(arg.slice("--agent=".length));
     } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: node scripts/doctor.js [--json] [--project <dir>]");
+      console.log(
+        `Usage: node scripts/doctor.js [--json] [--project <dir>] [--agent <name>]\nAgents with hook adapters: ${VALID_HOOK_AGENT_NAMES.join(", ")}`
+      );
       process.exit(0);
     } else {
       console.error(`Unknown argument: ${arg}`);
@@ -76,14 +119,16 @@ function isValidConfigValue(def, value, fromEnv) {
       return typeof value === "boolean";
     }
     case "positiveInt": {
+      const min = def.min !== undefined ? def.min : 1;
+      const max = def.max !== undefined ? def.max : Infinity;
       if (fromEnv) {
         if (typeof value !== "string") return false;
         const trimmed = value.trim();
         if (!/^\d+$/.test(trimmed)) return false;
         const n = Number(trimmed);
-        return Number.isSafeInteger(n) && n > 0;
+        return Number.isSafeInteger(n) && n >= min && n <= max;
       }
-      return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+      return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
     }
     case "enum":
       return typeof value === "string" && def.values.includes(value);
@@ -104,6 +149,9 @@ function describeType(def) {
     case "boolean":
       return "a boolean (true or false)";
     case "positiveInt":
+      if (def.min !== undefined && def.max !== undefined) {
+        return `a whole number from ${def.min} to ${def.max}`;
+      }
       return "a positive integer";
     case "enum":
       return `one of: ${def.values.join(", ")}`;
@@ -250,29 +298,6 @@ function validateEnvConfig(env, problems) {
   }
 }
 
-function takeCommandToken(input) {
-  const s = input.trimStart();
-  if (!s) return null;
-  if (s[0] === '"' || s[0] === "'") {
-    const quote = s[0];
-    const end = s.indexOf(quote, 1);
-    if (end === -1) return null;
-    const value = s.slice(1, end);
-    const rest = s.slice(end + 1);
-    if (rest && !/^\s/.test(rest)) return null;
-    return { value, rest };
-  }
-  const match = s.match(/^(\S+)([\s\S]*)$/);
-  if (!match) return null;
-  return { value: match[1], rest: match[2] };
-}
-
-function isNodeExecutable(token) {
-  if (/^node(?:\.exe)?$/i.test(token)) return true;
-  if (!/^(?:[a-z]:[\\/]|[\\/])/i.test(token)) return false;
-  return /[\\/]node(?:\.exe)?$/i.test(token);
-}
-
 function extractCommandScript(command, { projectRoot, env }) {
   if (typeof command !== "string") return null;
   const exeToken = takeCommandToken(command.trim());
@@ -292,7 +317,20 @@ function extractCommandScript(command, { projectRoot, env }) {
   return path.isAbsolute(expanded) ? expanded : path.resolve(projectRoot, expanded);
 }
 
-function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
+function checkSkillFiles(rootDir, relDir, label, fixCmd, problems) {
+  for (const relFile of ["SKILL.md", path.join("scripts", "learnings.js")]) {
+    const full = path.join(rootDir, relDir, relFile);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      problems.push({
+        code: "missing-skill-script",
+        message: `Missing ${label} file: ${full}.`,
+        fix: fixCmd,
+      });
+    }
+  }
+}
+
+function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, effectiveCfg, problems }) {
   const settingsPaths = [
     path.join(claudeDir, "settings.json"),
     path.join(projectRoot, ".claude", "settings.json"),
@@ -303,6 +341,7 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
   const pluginSignals = [];
   const disabledPlugins = new Set();
   const checkedSkillCheckers = new Set();
+  const checkedLearningsSkills = new Set();
 
   for (const settingsPath of settingsPaths) {
     const diag = readJsonDiagnostic(settingsPath);
@@ -366,6 +405,20 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
                   });
                 }
               }
+              const learningsDir = path.join(installRoot, "skills", "handoff-learnings");
+              const learningsKey = normCase(learningsDir);
+              if (!checkedLearningsSkills.has(learningsKey)) {
+                checkedLearningsSkills.add(learningsKey);
+                if (fs.existsSync(learningsDir) || (effectiveCfg && effectiveCfg.learnings === true)) {
+                  checkSkillFiles(
+                    installRoot,
+                    path.join("skills", "handoff-learnings"),
+                    "copied learnings skill",
+                    `Re-run "node scripts/install.js" (or "--project") to install skills/handoff-learnings/.`,
+                    problems
+                  );
+                }
+              }
             }
           }
         }
@@ -409,6 +462,13 @@ function inspectSettingsAndInstalls({ projectRoot, claudeDir, env, problems }) {
         });
       }
     }
+    checkSkillFiles(
+      pluginRoot,
+      path.join("skills", "learnings"),
+      "plugin learnings skill",
+      `Reinstall the handoff plugin or verify CLAUDE_PLUGIN_ROOT points to a valid handoff checkout.`,
+      problems
+    );
   }
 
   if (copiedSources.length > 0 && pluginSignals.length > 0) {
@@ -518,7 +578,7 @@ function runDoctor({ cwd = process.cwd(), env = process.env, nodeVersion = proce
     };
   }
 
-  inspectSettingsAndInstalls({ projectRoot, claudeDir, env: safeEnv, problems });
+  inspectSettingsAndInstalls({ projectRoot, claudeDir, env: safeEnv, effectiveCfg, problems });
   checkHandoffDirWritable(effectiveCfg.handoffAbsDir, problems);
 
   return {
@@ -555,8 +615,231 @@ function formatTextReport(result) {
   return lines.join("\n");
 }
 
+const AGENT_SKILL_REQUIRED_FILES = Object.freeze([
+  "SKILL.md",
+  path.join("scripts", "check-note.js"),
+  path.join("scripts", "write-log.js"),
+  path.join("scripts", "loose-ends.js"),
+  path.join("scripts", "handoff-config.js"),
+]);
+
+function isRegularFile(filePath) {
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function runAgentDoctor({
+  agent: agentName,
+  cwd = process.cwd(),
+  isProject = false,
+  env = process.env,
+  nodeVersion = process.versions.node,
+} = {}) {
+  const safeEnv = isPlainObject(env) ? env : {};
+  const agent = AGENTS[agentName];
+  const adapter = HOOK_ADAPTERS[agentName];
+  const projectRoot = path.resolve(cwd);
+  const homeDir = resolveHomeDir(safeEnv);
+  const paths = resolveAgentInstallPaths(agentName, {
+    projectRoot,
+    homeDir,
+    env: safeEnv,
+    isProject,
+  });
+  const scope = isProject ? "project" : "global";
+  const skipped = readJsonDiagnostic(path.join(paths.installDir, AGENT_OPTIONS_NAME)).data;
+  const fixCmd = [
+    `handoff install --agent ${agentName} --hooks`,
+    isProject ? `--target "${projectRoot}"` : "",
+    skipped.noResume === true ? "--no-resume" : "",
+    skipped.noAutoSave === true ? "--no-auto-save" : "",
+  ].filter(Boolean).join(" ");
+  const problems = [];
+
+  const major = Number(String(nodeVersion).split(".")[0]);
+  if (!Number.isFinite(major) || major < 18) {
+    problems.push({
+      code: "node-version",
+      message: `Node.js ${nodeVersion} is below the required >=18.`,
+      fix: "Upgrade Node.js to version 18 or newer.",
+    });
+  }
+
+  let skillPresent = true;
+  for (const rel of AGENT_SKILL_REQUIRED_FILES) {
+    const full = path.join(paths.skillDest, rel);
+    if (!isRegularFile(full)) {
+      skillPresent = false;
+      problems.push({
+        code: "missing-skill-file",
+        message: `Missing ${agent.label} skill file: ${full}.`,
+        fix: `Run "${fixCmd}".`,
+      });
+    }
+  }
+
+  const requiredScripts = [
+    ...getAgentHookScriptFiles(agentName),
+    path.join("skills", "handoff", "scripts", "handoff-config.js"),
+    path.join("skills", "handoff", "scripts", "check-note.js"),
+  ];
+  let scriptsPresent = true;
+  for (const rel of requiredScripts) {
+    const full = path.join(paths.installDir, rel);
+    if (!isRegularFile(full)) {
+      scriptsPresent = false;
+      problems.push({
+        code: "missing-hook-script",
+        message: `Missing ${agent.label} script: ${full}.`,
+        fix: `Run "${fixCmd}".`,
+      });
+    }
+  }
+
+  const expectedEvents = [
+    ...adapter.eventGroups.guard,
+    ...(skipped.noResume === true ? [] : adapter.eventGroups.resume),
+    ...(skipped.noAutoSave === true ? [] : adapter.eventGroups.autoSave),
+  ].map((def) => def.event);
+
+  const events = {};
+  let hooksPresent = true;
+  const diag = readJsonDiagnostic(paths.hooksFile);
+  if (!diag.exists) {
+    hooksPresent = false;
+    problems.push({
+      code: "missing-hook-file",
+      message: `Missing ${agent.label} hook file: ${paths.hooksFile}.`,
+      fix: `Run "${fixCmd}".`,
+    });
+    for (const ev of expectedEvents) {
+      events[ev] = { present: false, command: null, scriptExists: false };
+    }
+  } else if (!diag.valid) {
+    hooksPresent = false;
+    problems.push({
+      code: "invalid-hooks-json",
+      message: `Invalid JSON in ${paths.hooksFile}: ${diag.error}.`,
+      fix: `Fix the JSON syntax in ${paths.hooksFile} so ${agent.label} can read it.`,
+    });
+    for (const ev of expectedEvents) {
+      events[ev] = { present: false, command: null, scriptExists: false };
+    }
+  } else {
+    const handlers = adapter.listHandlers(diag.data);
+    const byEvent = new Map();
+    for (const item of handlers) {
+      if (!byEvent.has(item.event)) byEvent.set(item.event, []);
+      byEvent.get(item.event).push(item.handler);
+    }
+
+    for (const ev of expectedEvents) {
+      const list = byEvent.get(ev) || [];
+      let matched = null;
+      let matchedParsed = null;
+      for (const handler of list) {
+        if (!handler || typeof handler !== "object") continue;
+        const parsed = parseAgentHookCommand(handler.command, { projectRoot, env: safeEnv });
+        if (
+          parsed &&
+          parsed.agent === agentName &&
+          normCase(parsed.scriptPath) === normCase(path.resolve(paths.hookScriptPath))
+        ) {
+          matched = handler;
+          matchedParsed = parsed;
+          break;
+        }
+      }
+
+      if (!matched) {
+        hooksPresent = false;
+        events[ev] = { present: false, command: null, scriptExists: false };
+        problems.push({
+          code: "missing-hook-entry",
+          message: `Missing ${agent.label} hook entry for ${ev} in ${paths.hooksFile}.`,
+          fix: `Run "${fixCmd}".`,
+        });
+      } else {
+        const scriptExists = isRegularFile(matchedParsed.scriptPath);
+        events[ev] = {
+          present: true,
+          command: matched.command,
+          scriptExists,
+        };
+        if (!scriptExists) {
+          hooksPresent = false;
+          problems.push({
+            code: "missing-hook-script",
+            message: `Hook entry for ${ev} in ${paths.hooksFile} points to missing file: ${matchedParsed.scriptPath}.`,
+            fix: `Run "${fixCmd}".`,
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    ok: problems.length === 0,
+    agent: agentName,
+    label: agent.label,
+    scope,
+    nodeVersion,
+    skillDir: paths.skillDest,
+    installDir: paths.installDir,
+    hooksFile: paths.hooksFile,
+    skillPresent,
+    scriptsPresent,
+    hooksPresent,
+    events,
+    problems,
+  };
+}
+
+function formatAgentTextReport(result) {
+  const lines = [
+    `handoff doctor --agent ${result.agent} (${result.label}, ${result.scope}, Node ${result.nodeVersion})`,
+    `Skill dir:   ${result.skillDir} (${result.skillPresent ? "ok" : "missing"})`,
+    `Scripts dir: ${result.installDir} (${result.scriptsPresent ? "ok" : "missing"})`,
+    `Hooks file:  ${result.hooksFile} (${result.hooksPresent ? "ok" : "issues"})`,
+    "",
+    "Hook events:",
+  ];
+  for (const [ev, info] of Object.entries(result.events)) {
+    const status = info.present ? (info.scriptExists ? "ok" : "missing script") : "missing entry";
+    lines.push(`  ${ev}: ${status}`);
+  }
+  lines.push("");
+  if (result.problems.length === 0) {
+    lines.push("No problems found.");
+  } else {
+    lines.push(`Problems found (${result.problems.length}):`);
+    for (const p of result.problems) {
+      lines.push(`  - ${p.message} Fix: ${p.fix}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.agent) {
+    const result = runAgentDoctor({
+      agent: opts.agent,
+      cwd: opts.project || process.cwd(),
+      isProject: Boolean(opts.project),
+      env: process.env,
+    });
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(formatAgentTextReport(result));
+    }
+    process.exitCode = result.ok ? 0 : 1;
+    return;
+  }
   const result = runDoctor({
     cwd: opts.project || process.cwd(),
     env: process.env,
@@ -576,4 +859,6 @@ if (require.main === module) {
 module.exports = {
   runDoctor,
   formatTextReport,
+  runAgentDoctor,
+  formatAgentTextReport,
 };

@@ -449,3 +449,330 @@ test("stale-note check: never runs a git.exe planted in the project", { skip: pr
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function writeLessonsState(cfgDir, content) {
+  const target = path.join(cfgDir, "handoff", "lessons", "state.json");
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, typeof content === "string" ? content : JSON.stringify(content, null, 2), "utf8");
+  return target;
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const RULES_HEADING = "Command rules you approved with handoff learnings.";
+
+test("learnings reminder is off by default", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-lcfg-"));
+  try {
+    // No handoff note, no state.json, default learnings=false -> silent
+    assert.equal(runHook(dir, { event: "SessionStart", source: "startup", env: { CLAUDE_CONFIG_DIR: cfgDir } }), null);
+
+    // With handoff note, default learnings=false -> no reminder
+    writeCurrent(dir, "# Current\n- state ok\n");
+    const out = runHook(dir, { event: "SessionStart", source: "startup", env: { CLAUDE_CONFIG_DIR: cfgDir } });
+    assert.equal(
+      out.systemMessage,
+      "Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off."
+    );
+    assert.doesNotMatch(JSON.stringify(out), /Command review is due/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("learnings reminder fires when never scanned or due, and stays silent when not due", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-lcfg-"));
+  try {
+    const envBase = { CLAUDE_CONFIG_DIR: cfgDir, HANDOFF_LEARNINGS: "true" };
+
+    // Never scanned (no state.json) -> copied install wording
+    const neverOut = runHook(dir, { event: "SessionStart", source: "startup", env: envBase });
+    assert.equal(neverOut.systemMessage, "Command review is due. Run /handoff-learnings.");
+
+    // Never scanned (lastScanAt: null) -> plugin wording when CLAUDE_PLUGIN_ROOT is set
+    writeLessonsState(cfgDir, { version: 1, lastScanAt: null, accepted: [], rejected: [] });
+    const nullOut = runHook(dir, {
+      event: "SessionStart",
+      source: "startup",
+      env: { ...envBase, CLAUDE_PLUGIN_ROOT: "/tmp/plugin" },
+    });
+    assert.equal(nullOut.systemMessage, "Command review is due. Run /handoff:learnings.");
+
+    // Not due (3 days ago, default 7)
+    writeLessonsState(cfgDir, {
+      version: 1,
+      lastScanAt: new Date(Date.now() - 3 * MS_PER_DAY).toISOString(),
+      accepted: [],
+      rejected: [],
+    });
+    assert.equal(runHook(dir, { event: "SessionStart", source: "startup", env: envBase }), null);
+
+    // Due under custom learningsEveryDays=2 (3 days ago > 2)
+    const customDueOut = runHook(dir, {
+      event: "SessionStart",
+      source: "startup",
+      env: { ...envBase, HANDOFF_LEARNINGS_EVERY_DAYS: "2" },
+    });
+    assert.equal(customDueOut.systemMessage, "Command review is due. Run /handoff-learnings.");
+
+    // Due under default 7 (8 days ago > 7)
+    writeLessonsState(cfgDir, {
+      version: 1,
+      lastScanAt: new Date(Date.now() - 8 * MS_PER_DAY).toISOString(),
+      accepted: [],
+      rejected: [],
+    });
+    const dueOut = runHook(dir, { event: "SessionStart", source: "startup", env: envBase });
+    assert.equal(dueOut.systemMessage, "Command review is due. Run /handoff-learnings.");
+
+    // Combined with handoff pointer keeps pointer and appends one reminder line
+    writeCurrent(dir, "# Current\n- state ok\n");
+    const combinedOut = runHook(dir, {
+      event: "SessionStart",
+      source: "startup",
+      env: { ...envBase, CLAUDE_PLUGIN_ROOT: "/tmp/plugin" },
+    });
+    assert.equal(
+      combinedOut.systemMessage,
+      "Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off.\nCommand review is due. Run /handoff:learnings."
+    );
+    assert.equal(
+      combinedOut.hookSpecificOutput.additionalContext,
+      "Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off."
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("project config cannot turn on learnings reminder", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-lcfg-"));
+  try {
+    fs.mkdirSync(path.join(dir, ".handoff"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, ".handoff", "config.json"),
+      JSON.stringify({ learnings: true, learningsEveryDays: 1 }),
+      "utf8"
+    );
+    assert.equal(runHook(dir, { event: "SessionStart", source: "startup", env: { CLAUDE_CONFIG_DIR: cfgDir } }), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("accepted rules load without a handoff note and even when learnings is false", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-lcfg-"));
+  try {
+    writeLessonsState(cfgDir, {
+      version: 1,
+      lastScanAt: new Date().toISOString(),
+      accepted: [
+        { id: "r1", kind: "rule", rule: "Use rg instead of grep -R.", acceptedAt: new Date().toISOString() },
+        { id: "s1", kind: "script", path: "scripts/build.sh", acceptedAt: new Date().toISOString() },
+        { id: "h1", kind: "hook", path: "hooks/check.js", acceptedAt: new Date().toISOString() },
+        { id: "r2", kind: "rule", rule: "Pass --test to node.", acceptedAt: new Date().toISOString() },
+      ],
+      rejected: [],
+    });
+
+    const out = runHook(dir, {
+      event: "SessionStart",
+      source: "startup",
+      env: { CLAUDE_CONFIG_DIR: cfgDir },
+    });
+    assert.ok(out, "expected output with accepted rules");
+    assert.equal(out.systemMessage, undefined);
+    assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
+    const ctx = out.hookSpecificOutput.additionalContext;
+    assert.equal(
+      ctx,
+      `${RULES_HEADING}\n- Use rg instead of grep -R.\n- Pass --test to node.`
+    );
+    assert.doesNotMatch(ctx, /scripts\/build\.sh/);
+    assert.doesNotMatch(ctx, /hooks\/check\.js/);
+
+    // Also attaches after handoff pointer when one exists
+    writeCurrent(dir, "# Current\n- ok\n");
+    const withPtr = runHook(dir, {
+      event: "SessionStart",
+      source: "compact",
+      env: { CLAUDE_CONFIG_DIR: cfgDir },
+    });
+    assert.equal(
+      withPtr.systemMessage,
+      "Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off."
+    );
+    assert.equal(
+      withPtr.hookSpecificOutput.additionalContext,
+      `Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off.\n\n${RULES_HEADING}\n- Use rg instead of grep -R.\n- Pass --test to node.`
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("accepted rules block is capped at 1500 characters", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-lcfg-"));
+  try {
+    const accepted = [];
+    for (let i = 0; i < 12; i++) {
+      accepted.push({
+        id: `r${i}`,
+        kind: "rule",
+        rule: `Rule ${String(i).padStart(2, "0")}: ${"a".repeat(180)}`,
+        acceptedAt: new Date().toISOString(),
+      });
+    }
+    writeLessonsState(cfgDir, {
+      version: 1,
+      lastScanAt: new Date().toISOString(),
+      accepted,
+      rejected: [],
+    });
+
+    const out = runHook(dir, {
+      event: "SessionStart",
+      source: "startup",
+      env: { CLAUDE_CONFIG_DIR: cfgDir },
+    });
+    const ctx = out.hookSpecificOutput.additionalContext;
+    assert.ok(ctx.startsWith(RULES_HEADING));
+    assert.ok(ctx.length <= 1500, `expected <= 1500 chars, got ${ctx.length}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("no review reminder or accepted rules on resume and fork", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-lcfg-"));
+  try {
+    writeLessonsState(cfgDir, {
+      version: 1,
+      lastScanAt: new Date(Date.now() - 30 * MS_PER_DAY).toISOString(),
+      accepted: [
+        { id: "r1", kind: "rule", rule: "Never skip tests.", acceptedAt: new Date().toISOString() },
+      ],
+      rejected: [],
+    });
+    const env = { CLAUDE_CONFIG_DIR: cfgDir, HANDOFF_LEARNINGS: "true" };
+
+    for (const source of ["resume", "fork"]) {
+      // Without handoff note -> silent
+      assert.equal(runHook(dir, { event: "SessionStart", source, env }), null);
+    }
+
+    // With handoff note -> only the handoff pointer
+    writeCurrent(dir, "# Current\n- ok\n");
+    for (const source of ["resume", "fork"]) {
+      const out = runHook(dir, { event: "SessionStart", source, env });
+      assert.equal(
+        out.systemMessage,
+        "Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off."
+      );
+      assert.equal(
+        out.hookSpecificOutput.additionalContext,
+        "Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off."
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("broken state.json leaves existing output unchanged", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-lcfg-"));
+  try {
+    const env = { CLAUDE_CONFIG_DIR: cfgDir, HANDOFF_LEARNINGS: "true" };
+    const brokenCases = [
+      "{not-json",
+      "[]",
+      "null",
+      JSON.stringify({ version: 1, accepted: "nope" }),
+      JSON.stringify({ version: 1, lastScanAt: "not-a-date", accepted: [] }),
+    ];
+
+    for (const raw of brokenCases) {
+      writeLessonsState(cfgDir, raw);
+      assert.equal(runHook(dir, { event: "SessionStart", source: "startup", env }), null);
+    }
+
+    writeCurrent(dir, "# Current\n- ok\n");
+    for (const raw of brokenCases) {
+      writeLessonsState(cfgDir, raw);
+      const out = runHook(dir, { event: "SessionStart", source: "startup", env });
+      assert.equal(
+        out.systemMessage,
+        "Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off."
+      );
+      assert.equal(
+        out.hookSpecificOutput.additionalContext,
+        "Handoff found: .handoff/CURRENT.md — read it to resume where the last session left off."
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test("selects newer suffixed obsidian note and runs stale check against it", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-res-"));
+  try {
+    const sha = initGitRepo(dir, "main");
+    const logs = path.join(dir, "obsidian-memory", "logs");
+    fs.mkdirSync(logs, { recursive: true });
+    const plain = path.join(logs, "handoff-2026-12-24.md");
+    const suffixed = path.join(logs, "handoff-2026-12-24b.md");
+    const ignored = path.join(logs, "handoff-topic-2026-12-24.md");
+    fs.writeFileSync(plain, "## Current\n- old plain\n");
+    fs.writeFileSync(
+      suffixed,
+      `## Current\n- **Live state:** branch \`main\` at \`${sha}\`, SECRET_BODY_LINE\n- **Next:** continue.\n`
+    );
+    fs.writeFileSync(ignored, "## Current\n- topic note\n");
+    const tOld = new Date("2026-12-24T09:00:00.000Z");
+    const tNew = new Date("2026-12-24T12:00:00.000Z");
+    const tTopic = new Date("2026-12-24T15:00:00.000Z");
+    fs.utimesSync(plain, tOld, tOld);
+    fs.utimesSync(suffixed, tNew, tNew);
+    fs.utimesSync(ignored, tTopic, tTopic);
+
+    git(dir, ["add", "obsidian-memory/logs"]);
+    git(dir, ["commit", "-m", "docs: obsidian notes"]);
+    // Re-apply mtimes after git operations
+    fs.utimesSync(plain, tOld, tOld);
+    fs.utimesSync(suffixed, tNew, tNew);
+    fs.utimesSync(ignored, tTopic, tTopic);
+
+    const cleanOut = runHook(dir, { event: "SessionStart" });
+    assert.equal(
+      cleanOut.systemMessage,
+      "Handoff found: obsidian-memory/logs/handoff-2026-12-24b.md — run head -25 on it to read the Current block."
+    );
+
+    fs.writeFileSync(path.join(dir, "app.js"), "console.log('updated');\n");
+    git(dir, ["add", "app.js"]);
+    git(dir, ["commit", "-m", "feat: update app"]);
+
+    const staleOut = runHook(dir, { event: "SessionStart" });
+    assert.equal(
+      staleOut.systemMessage,
+      "Handoff found: obsidian-memory/logs/handoff-2026-12-24b.md — run head -25 on it to read the Current block. Stale: 1 commit since. Verify before relying on it."
+    );
+    assert.doesNotMatch(staleOut.systemMessage, /SECRET_BODY_LINE/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

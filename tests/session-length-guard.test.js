@@ -177,6 +177,8 @@ test("hardened shell allowlist permits safe commands and blocks dangerous ones",
     "git diff --ext-diff",
     "git show --textconv",
     "git commit --amend -m x",
+    "git commit --amen -m x",
+    "git commit --am -m x",
     "git branch -D main",
     "git branch -f main HEAD~1",
     "git branch -a -f main HEAD~1",
@@ -813,5 +815,98 @@ test("block gate denies symlinked outside check-note.js, symlinked scripts dir e
   assert.ok(
     denied(runProjHook(`node "${projRootChecker}" ".handoff/CURRENT.md"`)),
     "must deny <projectRoot>/skills/handoff/scripts/check-note.js"
+  );
+});
+
+test("block gate allows installed loose-ends.js with no arguments and denies args, operators, and project copies", () => {
+  const s = makeSession(160000);
+  const installScript = path.resolve(__dirname, "..", "scripts", "install.js");
+  const repoScript = path.resolve(__dirname, "..", "skills", "handoff", "scripts", "loose-ends.js");
+  const pluginDir = path.join(tmpRoot, `plugin loose spaces ${seq}`);
+  const copiedTarget = path.join(tmpRoot, `copied loose spaces ${seq}`);
+
+  // 1. Repo script allowed with no args when running repo hook
+  assert.equal(s.run("PreToolUse", bash(`node "${repoScript}"`)), null);
+
+  // 2. Plugin install path with spaces
+  const pluginScript = path.join(pluginDir, "skills", "handoff", "scripts", "loose-ends.js");
+  fs.mkdirSync(path.dirname(pluginScript), { recursive: true });
+  fs.copyFileSync(repoScript, pluginScript);
+  assert.equal(
+    s.run("PreToolUse", bash(`node "${pluginScript}"`), { CLAUDE_PLUGIN_ROOT: pluginDir }),
+    null
+  );
+
+  // 3. Copied install path with spaces + symlinked path
+  const inst = spawnSync(process.execPath, [installScript, "--target", copiedTarget], { encoding: "utf8" });
+  assert.equal(inst.status, 0, inst.stderr);
+  const copiedHook = path.join(copiedTarget, "hooks", "session-length-guard.js");
+  const copiedScript = path.join(copiedTarget, "skills", "handoff", "scripts", "loose-ends.js");
+  assert.ok(fs.existsSync(copiedScript), "copied install must include loose-ends.js");
+
+  const runCopiedHook = (command) => {
+    const res = spawnSync(process.execPath, [copiedHook], {
+      input: JSON.stringify({
+        session_id: "copied-loose-ends",
+        transcript_path: s.transcript,
+        cwd: s.proj,
+        hook_event_name: "PreToolUse",
+        ...bash(command),
+      }),
+      encoding: "utf8",
+      cwd: s.proj,
+      env: { ...process.env, CLAUDE_CONFIG_DIR: copiedTarget, CLAUDE_PROJECT_DIR: s.proj },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return res.stdout.trim() ? JSON.parse(res.stdout) : null;
+  };
+  assert.equal(runCopiedHook(`node "${copiedScript}"`), null);
+
+  const linkRoot = path.join(tmpRoot, `loose-link-${seq}`);
+  fs.symlinkSync(copiedTarget, linkRoot, "junction");
+  assert.equal(
+    runCopiedHook(`node "${path.join(linkRoot, "skills", "handoff", "scripts", "loose-ends.js")}"`),
+    null
+  );
+
+  // 4. Denied: arguments, flags, shell operators, project copy, symlink escaping root
+  const projScript = path.join(s.proj, "skills", "handoff", "scripts", "loose-ends.js");
+  fs.mkdirSync(path.dirname(projScript), { recursive: true });
+  fs.writeFileSync(projScript, "process.exit(0);\n", "utf8");
+
+  const outsideDir = path.join(tmpRoot, `loose-outside-${seq}`);
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, "loose-ends.js"), "process.exit(0);\n", "utf8");
+  const outsideLink = path.join(tmpRoot, `loose-outside-link-${seq}`);
+  fs.symlinkSync(outsideDir, outsideLink, "junction");
+
+  const escapeRoot = path.join(tmpRoot, `loose-escape-${seq}`);
+  fs.mkdirSync(path.join(escapeRoot, "skills", "handoff"), { recursive: true });
+  fs.symlinkSync(outsideDir, path.join(escapeRoot, "skills", "handoff", "scripts"), "junction");
+
+  const deniedCommands = [
+    `node "${copiedScript}" extra`,
+    `node "${copiedScript}" --help`,
+    `node "${copiedScript}" ""`,
+    `node "${copiedScript}"; ls`,
+    `node "${copiedScript}" && echo ok`,
+    `node "${copiedScript}" | head`,
+    `node "${copiedScript}" > .handoff/out.txt`,
+    `node "${projScript}"`,
+    `node skills/handoff/scripts/loose-ends.js`,
+    `node "${path.join(outsideLink, "loose-ends.js")}"`,
+  ];
+  for (const cmd of deniedCommands) {
+    assert.ok(denied(runCopiedHook(cmd)), `expected deny for: ${cmd}`);
+  }
+  assert.ok(
+    denied(
+      s.run(
+        "PreToolUse",
+        bash(`node "${path.join(escapeRoot, "skills", "handoff", "scripts", "loose-ends.js")}"`),
+        { CLAUDE_PLUGIN_ROOT: escapeRoot }
+      )
+    ),
+    "must deny allowed-root loose-ends.js when scripts dir symlinks outside that root"
   );
 });

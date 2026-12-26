@@ -1,7 +1,29 @@
 {
   "name": "@rhishi99/handoff",
-  "version": "0.2.0",
-  "description": "Session handoff skill and token-aware session guard for Claude Code",
+  "version": "0.5.0",
+  "description": "Session handoff skill and hooks for Claude Code, Codex CLI, Antigravity, and Copilot CLI: warns at 100k context tokens, pauses tool calls at 150k, auto-saves a note, and resumes the next session from it.",
+  "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "claude-code-hooks",
+    "claude-code-skills",
+    "claude",
+    "session-handoff",
+    "handoff",
+    "context-window",
+    "context-management",
+    "token-usage",
+    "session-management",
+    "agent-memory",
+    "ai-agents",
+    "developer-tools",
+    "cli"
+  ],
+  "homepage": "https://rhishi99.github.io/handoff/",
+  "bugs": {
+    "url": "https://github.com/rhishi99/handoff/issues"
+  },
+  "author": "rhishi99 (https://github.com/rhishi99)",
   "license": "MIT",
   "repository": {
     "type": "git",

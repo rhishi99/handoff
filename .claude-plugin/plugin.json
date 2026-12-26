@@ -1,19 +1,30 @@
 {
   "name": "handoff",
-  "version": "0.2.0",
-  "description": "Standardized /handoff skill with a token-aware session-length guard and resume pointer hook for Claude Code.",
+  "version": "0.5.0",
+  "description": "Standardized /handoff skill with auto-save, /handoff:learnings command review, token-aware session-length guard, and resume pointer hook for Claude Code.",
   "author": {
     "name": "rhishi99",
     "url": "https://github.com/rhishi99"
   },
   "repository": "https://github.com/rhishi99/handoff",
   "license": "MIT",
+  "homepage": "https://rhishi99.github.io/handoff/",
   "keywords": [
     "claude-code",
+    "claude-code-plugin",
+    "claude-code-hooks",
+    "claude-code-skills",
+    "claude",
+    "session-handoff",
     "handoff",
-    "context",
-    "tokens",
-    "hooks"
+    "context-window",
+    "context-management",
+    "token-usage",
+    "session-management",
+    "agent-memory",
+    "ai-agents",
+    "developer-tools",
+    "cli"
   ],
   "userConfig": {
     "enabled": {
@@ -35,6 +46,20 @@
       "title": "Auto-save sessions",
       "description": "Save a short redacted summary on SessionEnd and PreCompact when /handoff was not run.",
       "default": true,
+      "required": false
+    },
+    "learnings": {
+      "type": "boolean",
+      "title": "Command review reminders",
+      "description": "Remind on SessionStart when a command review is due. /handoff:learnings always works when this is false.",
+      "default": false,
+      "required": false
+    },
+    "learnings_every_days": {
+      "type": "number",
+      "title": "Command review interval (days)",
+      "description": "Whole number of days (1 to 90) between command review reminders when learnings is enabled.",
+      "default": 7,
       "required": false
     },
     "mode": {

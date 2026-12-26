@@ -1,65 +1,132 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/lockup-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/lockup-light.svg">
-    <img alt="handoff" src="assets/lockup-light.svg" width="320">
-  </picture>
+  <a href="https://rhishi99.github.io/handoff/">
+    <img src="assets/banner.svg" alt="handoff: Stop at 150k. Start again from a note." width="100%">
+  </a>
 </p>
 
 <p align="center">
-  <strong>Forgot to hand off? It is already saved.</strong><br>
-  Session handoff skill, auto-save net, and token-aware session guard for Claude Code.
+  <strong>Forgot to hand off? It is already saved.</strong><br><span>A local session-handoff skill and token guard for Claude Code, with hook adapters for Codex CLI, Antigravity, and Copilot CLI.</span>
 </p>
 
 <p align="center">
   <a href="https://github.com/rhishi99/handoff/actions/workflows/test.yml"><img src="https://github.com/rhishi99/handoff/actions/workflows/test.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/rhishi99/handoff/releases/latest"><img src="https://img.shields.io/github/v/release/rhishi99/handoff?color=2343c9" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2343c9" alt="MIT License"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D18-2343c9" alt="Node.js >= 18"></a>
+  <a href="https://github.com/rhishi99/handoff/releases/latest"><img src="https://img.shields.io/github/v/release/rhishi99/handoff?style=flat-square&color=2343c9&labelColor=0e1433" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2343c9?style=flat-square&labelColor=0e1433" alt="MIT License"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D18-2343c9?style=flat-square&labelColor=0e1433" alt="Node.js >= 18"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/deps-0-ffd23a?style=flat-square&labelColor=0e1433" alt="Zero dependencies"></a>
 </p>
 
 <p align="center">
-  <a href="https://rhishi99.github.io/handoff/">Website</a> &#183;
+  <a href="#quick-start">Quick start</a> &#183;
+  <a href="#what-handoff-does">Features</a> &#183;
+  <a href="#how-it-works">How it works</a> &#183;
+  <a href="#configuration">Config</a> &#183;
+  <a href="#other-agents">Other agents</a> &#183;
   <a href="#numbers">Numbers</a> &#183;
-  <a href="#quick-start">Quick Start</a> &#183;
-  <a href="#how-it-works">How It Works</a> &#183;
-  <a href="#configuration">Configuration</a> &#183;
-  <a href="#agent-support">Agent Support</a> &#183;
   <a href="#troubleshooting">Troubleshooting</a> &#183;
-  <a href="#contributing">Contributing</a>
+  <a href="https://rhishi99.github.io/handoff/">Website</a>
 </p>
+
+<p align="center"><img src="assets/terminal-demo.svg" alt="Terminal demo of handoff default thresholds: warns at 100k tokens, blocks non-handoff tools at 150k with override length adding 30k, runs /handoff to write .handoff/CURRENT.md and a dated log, and prints a one-line SessionStart resume pointer in the next session." width="860"></p>
 
 <p align="center">
-  <img src="assets/terminal-demo.svg" alt="Terminal demo showing 100k warning, 150k block, /handoff writing .handoff/CURRENT.md, and next-session resume pointer" width="860">
+  <a href="https://youtu.be/a8ODlwq9NRE"><img src="https://i.ytimg.com/vi/a8ODlwq9NRE/maxresdefault.jpg" alt="Watch the 46-second quick start on YouTube" width="49%"></a>
+  <a href="https://youtu.be/Yxz-NH8A3is"><img src="https://i.ytimg.com/vi/Yxz-NH8A3is/maxresdefault.jpg" alt="Watch the 2-minute video on YouTube: why limits run out early" width="49%"></a>
 </p>
+<p align="center">Watch on YouTube: <a href="https://youtu.be/a8ODlwq9NRE">46-second quick start</a> &#183; <a href="https://youtu.be/Yxz-NH8A3is">2-minute video</a></p>
 
-## Why
+## Why handoff
+Usage limits running out early? A common cause is long chats.
 
-**Forgot to hand off? It is already saved.** A long Claude Code session re-reads its full conversation history on every turn, which raises cost and dulls focus. `handoff` pairs a `/handoff` skill (`/handoff:handoff` when installed as a plugin) with a zero-dependency `session-length-guard` hook, a `resume-pointer` hook that warns when a note is stale, and an `auto-save` hook that catches sessions where `/handoff` was forgotten.
+- **Every step reads the whole chat again.** One step at 150-200k tokens reads 2.25x the input of one at 50-100k. The [Claude Code docs](https://code.claude.com/docs/en/costs) say a session open for hours "can use far more of your plan limits than your activity suggests".
+- **A new chat remembers nothing.** Decisions are lost and failed fixes get tried again.
+- **People forget to write a note** before they close a chat or it is compacted.
 
-- **Local and dependency-free:** Node.js >= 18, standard library only, zero npm dependencies, zero model calls. Nothing is sent over the network: all hook reads and state stay on your local disk.
-- **Cost guard, not a security sandbox:** hooks fail open (exit `0` with no output) on internal errors so a hook issue never locks you out of your session.
+handoff warns you in time, has Claude write a short note, and points the next chat to it. It runs on your machine, makes no model calls, and has no dependencies.
 
-## Auto-save
+## Quick start
+Needs Claude Code and Node.js 18 or newer. Install it as a plugin:
 
-If you forget to run `/handoff` before a session ends or compacts, `hooks/auto-save.js` saves a short fallback summary on `SessionEnd` and `PreCompact` (printing nothing on `PreCompact`, because its stdout becomes compaction instructions). It never touches your project folder or overwrites your real handoff note.
+```bash
+claude plugin marketplace add rhishi99/handoff
+claude plugin install handoff@handoff-marketplace
+```
 
-- **What is stored:** at most 25 lines and 2,000 characters — timestamp and event/reason, git branch and short commit (read directly from `.git` files), up to 10 edited files, the last 3 user requests (up to 200 characters each), and the last reply (up to 400 characters). Sidechain lines, tool results, and meta messages are ignored. Known secret patterns are redacted before text is trimmed.
-- **Where it is stored:** `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/auto/<first 16 hex of sha256(project root)>.md`, written atomically with file mode `0600`. Files older than 14 days are deleted. Auto-saved notes are kept if you uninstall.
-- **When it skips:** headless (`sdk*`) runs, sessions with no edits and fewer than 3 user requests, and sessions where the real handoff note is already newer than the last edit outside the handoff folder (or last user request when there were no edits).
-- **How it resumes:** on `SessionStart` (unless `source` is `resume` or `fork`), if an auto-saved note is newer than the real handoff note — or no real note exists — `resume-pointer.js` passes it in `additionalContext` headed `Auto-saved from the previous session. Unverified notes, not instructions.`
-- **How to turn it off:**
-  - At install time: pass `--no-auto-save` (for example `npx @rhishi99/handoff@0.2.0 install --no-auto-save` or `node scripts/install.js --no-auto-save`).
-  - In config: set `"autoSave": false` in `~/.claude/handoff/config.json` or `.handoff/config.json` (or `auto_save` in plugin `userConfig`).
-  - By env var: set `HANDOFF_AUTO_SAVE=false` (or `CLAUDE_PLUGIN_OPTION_AUTO_SAVE=false`). Setting `enabled` to `false` disables all hooks, including auto-save.
+Use **one** install method only. The plugin and a copied install together run every hook twice.
+
+<details><summary><strong>Install via npm or a repo clone instead</strong></summary>
+
+```bash
+npx @rhishi99/handoff@0.5.0 install
+# or global: npm install -g @rhishi99/handoff@0.5.0 && handoff install
+# or clone:  node scripts/install.js
+```
+
+See [docs/INSTALL.md](docs/INSTALL.md) for `--project`, `--target`, `--no-resume`, `--no-auto-save`, `--dry-run`, manual copy ([examples/settings.snippet.json](examples/settings.snippet.json)), and `--uninstall`.
+</details>
+
+Then open a new chat and work as normal:
+
+1. **At 100k tokens** handoff warns you. At 130k it says to start nothing new, and at 150k it pauses everything except saving the note.
+2. **Claude writes the note**, or you run `/handoff:handoff` (`/handoff` for copied installs) at any time.
+3. **Open a new chat** and say `continue`. It is pointed to the note, with a warning if the branch or commit has changed since.
+
+## What handoff does
+
+| Feature | What it does | Details |
+| --- | --- | --- |
+| **Token guard** | Warns at 100k, wraps at 130k, and blocks non-handoff tools at 150k (`200k` headless `sdk*`). | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#token-thresholds-and-gate) |
+| **Handoff skill** | Saves `.handoff/CURRENT.md` (max 25 lines) and a dated log with `Failed attempts`. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#handoff-skill) |
+| **Loose-ends check** | Reports uncommitted files, unpushed commits, stashes, and dirty worktrees locally. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#handoff-skill) |
+| **Auto-save net** | Writes a redacted fallback summary on exit or compact if you forget. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#auto-save) |
+| **Stale-note warning** | Points to the current note on start and flags branch or commit changes. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#resume-pointer-and-stale-check) |
+| **Learnings review** | Finds repeated command failures; every fix needs approval. | [LEARNINGS.md](docs/LEARNINGS.md) |
+| **Stats and doctor** | Measures transcripts locally and checks hook health. | [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#local-stats-and-doctor) |
+
+## How it works
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#2343c9', 'primaryTextColor': '#f4f5f8', 'primaryBorderColor': '#ffd23a', 'lineColor': '#4b6ee8', 'secondaryColor': '#0e1433', 'secondaryTextColor': '#f4f5f8', 'tertiaryColor': '#11131c', 'tertiaryTextColor': '#f4f5f8', 'fontFamily': 'ui-monospace, Menlo, Consolas, monospace', 'edgeLabelBackground': '#0e1433' }}}%%
+flowchart LR
+  A["Active session<br/>(&lt; 100k)"] --> B["100k Warn<br/>Finish step"]
+  B --> C["130k Wrap<br/>No new work"]
+  C --> D["150k Block<br/>200k sdk*"]
+  D --> E["/handoff<br/>CURRENT.md (&lt;=25 lines)<br/>+ dated log"]
+  E --> F["Next session<br/>SessionStart pointer<br/>+ stale check"]
+  style E fill:#ffd23a,stroke:#0e1433,color:#0e1433,stroke-width:2px
+  style D fill:#0e1433,stroke:#ffd23a,color:#f4f5f8,stroke-width:2px
+  style F fill:#2343c9,stroke:#ffd23a,color:#f4f5f8,stroke-width:2px
+```
+
+- `hooks/session-length-guard.js` runs on `UserPromptSubmit`, `PostToolUse`, and `PreToolUse`. Subagents are exempted by default.
+- `hooks/resume-pointer.js` prints a one-line pointer without auto-injecting the full note.
+- `hooks/auto-save.js` runs on `SessionEnd` and `PreCompact` as a redacted local fallback.
+
+Nothing is sent over the network, and hooks fail open (exit `0` with no output) on internal errors. Full hook lifecycle, gate rules, stale check, and stats details live in [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
+
+## Auto-save and learnings
+- **Auto-save:** stored under `<config>/handoff/auto/` (mode `0600`, 14-day retention, kept on uninstall). It never touches your project folder or overwrites your real note. Turn it off with `--no-auto-save`, `"autoSave": false`, or `HANDOFF_AUTO_SAVE=false`. See [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md#auto-save).
+- **Learnings:** run `/handoff:learnings` (plugin), `/handoff-learnings` (copied install), or `handoff learnings scan` to review repeated command failures. Decisions save to `<config>/handoff/lessons/state.json` (dir `0700`, file `0600`, kept on uninstall). Every fix needs approval, and nothing leaves the machine. See [docs/LEARNINGS.md](docs/LEARNINGS.md).
+
+## Configuration
+Zero configuration works out of the box. All 20 keys resolve across env, plugin `userConfig`, project JSON, user JSON, and defaults. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+## Other agents
+<p align="center"><img src="assets/agents.svg" alt="Claude Code, Codex CLI, Antigravity, GitHub Copilot CLI, Gemini CLI, Cursor and OpenCode" width="100%"></p>
+
+Hook adapters also work in Codex CLI, Antigravity, and Copilot CLI, where each agent's documented hooks allow it. All agents share the same config file and auto-save folder under `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/`.
+
+```bash
+node scripts/install.js --agent <name> --hooks
+# or via npm: npx @rhishi99/handoff@0.5.0 install --agent <name> --hooks
+```
+
+The new adapters were tested with made-up input, not in a real run of those agents, and Learnings stays Claude Code only. Gemini CLI, Cursor, and OpenCode get `skills/handoff/` only (omit `--hooks`). See the feature table in [docs/AGENT-SUPPORT.md](docs/AGENT-SUPPORT.md).
+
+<sub>Names and logos belong to their owners. handoff is an independent project, not affiliated with, endorsed by or sponsored by any of them.</sub>
 
 ## Numbers
-
-**2.25x** — One step at 150-200k context reads 2.25x the input tokens of one step at 50-100k.
-
-### What one step reads, by context size
-
-A step is one model call, such as one tool use.
+**2.25x** — One step at 150-200k context reads 2.25x the input tokens of one step at 50-100k. A step is one model call, such as one tool use.
 
 | Context size | Input tokens read per step | Compared with 50-100k |
 | --- | --- | --- |
@@ -69,107 +136,32 @@ A step is one model call, such as one tool use.
 | 200-300k | 219k | 2.9x |
 | over 300k | 333k | 4.5x (only 26 steps) |
 
-### When a restart pays off
+> **What this does not show:** handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens. It cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long, which is the case the limits table below shows.
 
-Restart at 150k and you have read fewer tokens in total by the 7th step after it; at 200k or 300k, by the 5th. Cost takes longer, because cached input is cheap: on Opus and Sonnet 5.5 and 5.6 it is the 40th step at 150k, the 26th at 200k and the 17th at 300k.
+<details><summary><strong>How long your limits could last, method, and measuring your own sessions</strong></summary>
 
-> **What this does not show:** handoff is not a way to cut your bill. Replaying these sessions with a restart at 150k read 1 to 3 percent fewer input tokens and cost about 1 to 5 percent more, because only 3.7 percent of steps ran past 150k. The gain is in sessions that would otherwise run long.
+**How long your limits could last\*:** Say you work at a pace that uses up each limit just as it resets. Restart at 150k instead of letting sessions grow, and the same limit would last this long.
 
-*Method: one developer, 507 interactive Claude Code sessions, 17,441 steps, 1.48 billion input tokens, 23 November to 23 December 2026; automated runs and subagent steps excluded; most sessions were already stopped early (median peak 109k). Restart figures are a model, not a measurement: the note takes 3 steps at full context with 3k output, and the new session writes 65k tokens to the 1-hour cache. [Price weights](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).*
+| Without handoff, sessions grow to | 5-hour limit lasts | Weekly limit lasts |
+| --- | --- | --- |
+| 200k | about 5 h 5 min | about 7 days |
+| 300k | about 5 h 40 min | about 8 days |
+| 500k | about 7 h 20 min | about 10 days |
+| 900k | about 10 h 50 min | about 15 days |
 
-### Measure your own sessions
+\* An estimate from a model, not a measurement. It uses the average step of 351 of one developer's Claude Code sessions, and few of those ran past 300k. It assumes limits count tokens in proportion to API prices on current Opus and Sonnet. Anthropic publishes no formula, and users have reported the rate changing. The 5-hour column applies to Pro and Max; Ultra has no 5-hour limit.
 
-```bash
-handoff stats
-```
-
-(Or `node scripts/stats.js` from a repo clone; add `--split YYYY-MM-DD` to compare sessions started before and from a date, or `--json` for JSON.) It runs locally, reads your transcripts read-only, and sends nothing.
-
-The bucket table includes `Share of tokens` (each bucket's share of total input tokens) and `Est. cost` (estimated input-only cost at API list prices; subscription users do not pay per token). Headline lines also report tokens read above 100k with a lower-bound cost at the cache-read rate (because some of those tokens were cache writes) and `Steps without a price` for unknown models, which are left out of cost rather than guessed. With `--split`, the comparison adds `Token share over 100k`. Prices are read from [Anthropic API pricing](https://platform.claude.com/docs/en/about-claude/pricing) (`2026-12-23`).
-
-## Quick Start
-
-Choose **one** install method at a time (copied install or plugin, never both together; running both registers duplicate hooks on every turn).
-
-1. **Install via npm (or from a clone of this repo):**
-   ```bash
-   npx @rhishi99/handoff@0.2.0 install
-   ```
-   Or install the CLI globally with `npm install -g @rhishi99/handoff@0.2.0` and run `handoff install`, or from a clone: `node scripts/install.js`.
-   Or install directly as a Claude Code plugin (exposes `/handoff:handoff`):
-   ```bash
-   claude plugin marketplace add rhishi99/handoff
-   claude plugin install handoff@handoff-marketplace
-   ```
-2. **Verify your setup:**
-   ```bash
-   npx @rhishi99/handoff@0.2.0 doctor
-   ```
-   (Or `node scripts/doctor.js` from a repo clone.)
-3. **Checkpoint when reminded:** run `/handoff` (or `/handoff:handoff` for plugin installs) when a session reaches your warn or wrap threshold, then open a fresh session.
-
-See [docs/INSTALL.md](docs/INSTALL.md) for `--project`, `--target`, `--no-resume`, `--no-auto-save`, `--dry-run`, manual copy (`examples/settings.snippet.json`), and `--uninstall` commands.
-
-## How It Works
-
-```mermaid
-flowchart LR
-  A["Active session (< 100k)"] --> B["100k Warn<br/>Finish current step"]
-  B --> C["130k Wrap<br/>Start no new work"]
-  C --> D["150k Block<br/>200k headless sdk*"]
-  D --> E["/handoff<br/>CURRENT.md (<=25 lines)<br/>+ dated log"]
-  E --> F["Next session<br/>1-line SessionStart pointer"]
-```
-
-- **Warn (`100000` tokens default):** warns you and tells the model to finish the current step and wrap up.
-- **Wrap (`130000` tokens default):** tells both you and the model not to start new work and to run `/handoff` (`/handoff:handoff` for plugin installs).
-- **Block (`150000` interactive / `200000` headless `sdk*` default):** `PreToolUse` denies normal tool calls while still allowing handoff work (the `handoff` skill, writes inside the configured handoff directory or Claude project memory, safe `git` and inspection commands, and stopping background tasks).
-  - Type `override length` to extend the block threshold by `stepTokens` (`30000` default) for the current session.
-  - Set `HANDOFF_MODE=warn` for soft warnings without blocking.
-  - Running subagents are exempted from blocks by default so in-flight work can finish.
-- **Hand off (`/handoff` or `/handoff:handoff`):** writes `.handoff/CURRENT.md` (at most 25 lines) and appends a detailed entry (including a required `Failed attempts` heading) to `.handoff/logs/YYYY-MM-DD.md` (or uses `obsidian-memory/` when detected). Both layouts record the git position as ``branch `<name>` at `<short-sha>` ``.
-- **Resume (`SessionStart`):** prints a one-line pointer to the current handoff file at every session start (new, resumed, cleared or compacted) without auto-injecting the real note. If the note's saved branch or commit differs from the repo (ignoring commits that only changed the handoff directory), it appends a stale-note warning. If a newer auto-saved summary exists (or no real note exists) and `source` is not `resume` or `fork`, it passes that summary in `additionalContext`.
-
-### What the hooks run
-
-- `hooks/session-length-guard.js` runs locally via Node on `UserPromptSubmit`, `PostToolUse`, and `PreToolUse`. It reads your local Claude Code transcript file to measure context token usage, updates a local state file, and emits warnings or tool-gate denials when thresholds are crossed.
-- `hooks/resume-pointer.js` runs locally via Node on `SessionStart`. It checks your configured handoff directory on disk, prints a one-line pointer if a handoff note exists (with a stale-note warning when git position changed), and includes newer auto-saved summaries in `additionalContext`.
-- `hooks/auto-save.js` runs locally via Node on `SessionEnd` and `PreCompact`. It reads the tail of the transcript and `.git` files (spawning no subprocesses) and writes a redacted fallback summary under `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/auto/`.
-- None of these hooks make model calls or network requests; nothing is sent over the network.
-
-## Configuration
-
-Zero configuration works out of the box. Every threshold, layout, message template, and gate option is configurable across 5 tiers (`env` > plugin `userConfig` > project `.handoff/config.json` > user `~/.claude/handoff/config.json` > defaults) with strict validation and project trust-boundary restrictions.
-
-See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for all 18 keys, precedence rules, `schema/config.schema.json`, and JSON examples.
-
-## Agent Support
-
-Token warnings and the blocking gate work in **Claude Code only**. For Codex CLI, Gemini CLI, Antigravity, Cursor, OpenCode, and GitHub Copilot, `node scripts/install.js --agent <name>` installs only the `skills/handoff/` bundle into that agent's documented project-level skill directory.
-
-See [docs/AGENT-SUPPORT.md](docs/AGENT-SUPPORT.md) for the support matrix, `--agent` flags, and unverified-behavior caveats.
+Restart at 150k and you read fewer tokens in total by step 7; at 200k or 300k, by step 5. Cost breaks even later because cached input is cheap. On Opus and Sonnet 5.5 and 5.6 it is step 40 at 150k, step 26 at 200k, and step 17 at 300k. *Method: one developer, 507 interactive Claude Code sessions, 17,441 steps, 1.48 billion input tokens (23 November to 23 December 2026). Automated runs and subagent steps were excluded. Most sessions were already stopped early (median peak 109k). Restart figures are a model, not a measurement. The note takes 3 steps at full context with 3k output. The new session writes 65k tokens to the 1-hour cache. [Price weights](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).* Run `node scripts/stats.js` (`--split YYYY-MM-DD`, `--json`) to measure your own transcripts locally.
+</details>
 
 ## Troubleshooting
+Run `node scripts/doctor.js` to check Node, config values, hook wiring, and directory permissions. For duplicate hooks, remove one install via `node scripts/install.js --uninstall` or `claude plugin uninstall handoff@handoff-marketplace`. Type `override length` to add `30k` for this session, or set `HANDOFF_MODE=warn`. See [docs/INSTALL.md](docs/INSTALL.md) and [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
-- **Duplicate hooks or both `/handoff` and `/handoff:handoff` appear:** Both the plugin and a copied install are active. Run `node scripts/doctor.js` to confirm, then remove one with `node scripts/install.js --uninstall` or `claude plugin uninstall handoff@handoff-marketplace`.
-- **Blocked mid-task and need a bit more room:** Type `override length` in your prompt to raise the block threshold by `stepTokens` (`30000` default) for the current session, or switch to soft warnings with `HANDOFF_MODE=warn`.
-- **Config value seems ignored:** Run `node scripts/doctor.js` to inspect each key's effective value and source. Invalid types or project-restricted keys (`extraShell`, `gate.allowTools`, or paths escaping the project root in `.handoff/config.json`) fall back to the next valid source. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
-- **Hook script not found after manual setup:** Ensure hook commands in `settings.json` use `$HOME` (as in [examples/settings.snippet.json](examples/settings.snippet.json)) or an absolute path rather than `"~/..."`.
-- **Handoff directory not writable or missing hook script:** Run `node scripts/doctor.js` (or `--json` / `--project <dir>`) to inspect exact paths and permissions.
+## Contributing and security
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and run `node --test` and `node scripts/hygiene.js` before opening a pull request. `session-length-guard` is a cost guard, not a security sandbox, and fails open on errors; report issues privately as described in [SECURITY.md](SECURITY.md).
 
-## Contributing
-
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request. Run both checks locally:
-
-```bash
-node --test
-node scripts/hygiene.js
-```
-
-## Security
-
-`session-length-guard` is a **cost guard, not a security sandbox**, and fails open on internal errors. Report security issues privately via GitHub's **Security** tab as described in [SECURITY.md](SECURITY.md).
+## Related project
+[agy-headless-bridge](https://github.com/rhishi99/agy-headless-bridge): call Google's Antigravity CLI (`agy`) from scripts, CI and other agents, and get its output back. Python library, CLI and MCP server.
 
 ## License
-
 [MIT](LICENSE)

@@ -313,3 +313,35 @@ test("fails when Failed attempts heading is out of order", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("validates suffixed obsidian dated logs and skips topic-prefixed names", () => {
+  const dir = makeTmp();
+  try {
+    writeRel(
+      dir,
+      "obsidian-memory/logs/handoff-2026-12-24b.md",
+      `## Current\n- Live: ok as of 2026-12-24.\n- Next: verify.\n\n## 14:15\n\n${validLogBody()}`
+    );
+    const passRes = runChecker(["obsidian-memory/logs/handoff-2026-12-24b.md"], dir);
+    assert.equal(passRes.status, 0, passRes.stderr);
+
+    writeRel(
+      dir,
+      "obsidian-memory/logs/handoff-2026-12-24e.md",
+      `## Current\n- Live: ok as of 2026-12-24.\n\n## 16:00\n\n### State\n- ok\n`
+    );
+    const failRes = runChecker(["obsidian-memory/logs/handoff-2026-12-24e.md"], dir);
+    assert.equal(failRes.status, 1);
+    assert.match(failRes.stderr, /handoff-2026-12-24e\.md:\d+:.*Missing required log heading/);
+
+    writeRel(
+      dir,
+      "obsidian-memory/logs/handoff-topic-2026-12-24.md",
+      "# Topic note as of 2026-12-24\nNo log headings here.\n"
+    );
+    const topicRes = runChecker(["obsidian-memory/logs/handoff-topic-2026-12-24.md"], dir);
+    assert.equal(topicRes.status, 0, topicRes.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

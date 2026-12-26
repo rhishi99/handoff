@@ -4,6 +4,50 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+### Added
+
+- `/handoff:learnings` now shows one table, best fix first, with a cause and an exact fix for every row, and merges patterns that share a cause.
+- `handoff learnings report --file <path>` saves that table as `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/lessons/report-YYYY-MM-DD.md` (file mode `0600`). It never overwrites a report and refuses secrets, empty text, and text over 20,000 characters.
+- `handoff learnings scan --project <path>` limits the scan to one project folder.
+- Shared hook entry (`hooks/agent-hook.js <agent>`) and adapters for Codex CLI (`hooks/agents/codex.js`), Antigravity (`hooks/agents/antigravity.js`), and Copilot CLI (`hooks/agents/copilot.js`), reusing the existing decision logic, config file, handoff folder, and auto-save folder (`<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/auto/`).
+- `hooks/agent-hook.js` strips `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_ENTRYPOINT` before loading config, prefixes temp session state files with the agent name, and never warns or blocks when token count is unknown.
+- `scripts/install.js --agent <name> --hooks` (with `--project`, `--target`, `--no-resume`, `--no-auto-save`, `--dry-run`, and `--uninstall`) copies scripts into `<agent config>/handoff/` and merges only our entries into the agent's hook file (backing up first and refusing unreadable files).
+- `scripts/doctor.js --agent <name>` checks installed skill files, hook scripts, and hook entries for `codex`, `antigravity`, and `copilot`.
+- Gate rules for other agents allow read-only `cat`, `type`, and `Get-Content` on allowed handoff files and safe `Patch` edits limited to allowed handoff paths (refusing deletes, moves, and unparseable patches), without changing the Claude Code gate.
+
+### Changed
+
+- Updated `docs/AGENT-SUPPORT.md` with the per-agent feature table (`yes`, `no`, `not verified`), official doc URLs and check dates, testing disclaimer (new adapters tested with made-up input only), and transcript stability warning.
+- Updated `README.md` (short "Other agents" section), `docs/INSTALL.md`, `docs/CONFIGURATION.md`, `docs/HOW-IT-WORKS.md`, `package.json`, and `.claude-plugin/plugin.json` for v0.5.0.
+
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- Read-only local git loose-ends check (`skills/handoff/scripts/loose-ends.js`), run in Step 1 of `/handoff` and recorded under `Open` when non-empty. Prints at most 10 lines labeled as data (nothing when clean, not a git repo, or `git` is missing): uncommitted file count and up to 5 names, unpushed commits on the current branch or `no upstream`, other local branches with commits not on their upstream or on no remote (count and up to 5 names), stash count, and other dirty worktrees (count). Says so when git fails or hits the time limit, instead of looking clean. Runs local git only with `--no-optional-locks` and `-c core.fsmonitor=false` (2 s per call, 8 s total, always exit `0`), never inside the project working directory, stripping control characters and cutting names to 100 characters.
+- `hooks/session-length-guard.js` now allows `node <installed path>/loose-ends.js` with no arguments through the block gate, sharing the same real-path check as `check-note.js`; project-local copies stay blocked.
+
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- Local `handoff learnings scan` command (`skills/learnings/scripts/learnings.js`, forwarded from `scripts/cli.js`) that scans Claude Code transcripts read-only for repeated `Bash` and `PowerShell` failures (3+ failures across 2+ sessions, grouped by program, error kind, and normalized command shape) and repeated command sequences (3+ shapes across 3+ sessions), leaving out expected failures (`grep`/`rg`/`diff`/`test` exit code 1 without error text, test runners reporting failing tests, user-declined/interrupted calls) while still reporting hook-blocked commands.
+- Secrets are redacted with `redactSecrets` from the sibling `handoff` skill before cutting examples or candidate fixes to 200 characters. Output omits session ids and caps at 20 groups, most frequent first.
+- Scan timestamp is saved atomically (dir mode `0700`, file mode `0600`) to `<CLAUDE_CONFIG_DIR or ~/.claude>/handoff/lessons/state.json` without saving scan examples and without overwriting an unreadable `state.json`.
+- `handoff learnings accept`, `reject`, `remove`, and `list [--json]` commands to remember approved lessons and rejections in `state.json`. Rules are read from `--rule-file`, stripped of control characters, restricted to one line and 200 characters, checked against `SECRET_PATTERNS`, and capped at 1,500 characters across all active rules. Script and hook entries record `--path` without creating or running the file.
+- Rejected groups and sequences are omitted from later `handoff learnings scan` runs, and accepted lessons show failures per 100 uses before and after acceptance (`too early to tell` under 20 uses after, `not helping` when the rate did not fall, suggesting a hook only for rules). Unreadable or invalid `state.json` files are reported and never overwritten.
+- User-only `learnings` (boolean, default `false`, `HANDOFF_LEARNINGS`, `CLAUDE_PLUGIN_OPTION_LEARNINGS`) and `learningsEveryDays` (whole number 1 to 90, default `7`, `HANDOFF_LEARNINGS_EVERY_DAYS`, `CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS`) configuration keys; project configs cannot set either.
+- `resume-pointer` now reads `state.json` only (never scans, fails open leaving existing output unchanged on errors) on `SessionStart` except `resume` and `fork`: prints `Command review is due. Run /handoff:learnings.` (`/handoff-learnings` for copied installs) when `learnings` is enabled and the last scan is older than `learningsEveryDays` or never happened, and adds accepted rules (at most 1,500 characters) to `additionalContext` under `Command rules you approved with handoff learnings.` even without a handoff note or when `learnings` is `false`.
+- `/handoff:learnings` skill (`skills/learnings/SKILL.md`, copied by `scripts/install.js` to `skills/handoff-learnings/` for `/handoff-learnings`, removed on `--uninstall` while keeping saved lessons, and omitted from `--agent` installs). Uses `${CLAUDE_SKILL_DIR}` for both plugin and copied installs, `disable-model-invocation: true`, `model: sonnet`, and `allowed-tools` limited to `scan` and `list`; treats scan output as untrusted data and stops to wait for user approval before applying any change.
+- `doctor` now verifies `skills/handoff-learnings/` (`SKILL.md` and `scripts/learnings.js`) on copied installs when present or when `learnings` is enabled, and `skills/learnings/` when `CLAUDE_PLUGIN_ROOT` is set.
+
+### Fixed
+
+- `handoff learnings scan` now skips leading `cd`, `pushd`, and `Set-Location` prefixes, leaves out expected test-runner failures even when output mentions "blocked by", filters individual calls by `--days`, keeps tool result text in memory only for errors, and exposes `learnings` and `learnings_every_days` in `.claude-plugin/plugin.json`.
+- Obsidian layout resume pointer (`resolveCurrentPointer`), `auto-save`, stale-note check, and `check-note.js` now recognize same-day `handoff-YYYY-MM-DD<suffix>.md` notes with an optional single lowercase letter suffix (latest date, then newest modification time, then later letter, while ignoring topic-prefixed names).
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

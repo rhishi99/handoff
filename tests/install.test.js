@@ -42,6 +42,26 @@ test("fresh install copies files and writes valid settings.json", () => {
       assert.ok(fs.existsSync(destFile), `missing installed skill file: ${rel}`);
       assert.deepEqual(fs.readFileSync(destFile), fs.readFileSync(srcFile));
     }
+    const expectedLearningsFiles = listFilesRecursive(path.join(REPO_ROOT, "skills", "learnings"));
+    assert.ok(expectedLearningsFiles.includes("SKILL.md"));
+    assert.ok(expectedLearningsFiles.includes(path.join("scripts", "learnings.js")));
+    for (const rel of expectedLearningsFiles) {
+      const destFile = path.join(target, "skills", "handoff-learnings", rel);
+      const srcFile = path.join(REPO_ROOT, "skills", "learnings", rel);
+      assert.ok(fs.existsSync(destFile), `missing installed learnings skill file: ${rel}`);
+      assert.deepEqual(fs.readFileSync(destFile), fs.readFileSync(srcFile));
+    }
+    const copiedLearningsSkill = fs.readFileSync(
+      path.join(target, "skills", "handoff-learnings", "SKILL.md"),
+      "utf8"
+    );
+    const copiedFm = copiedLearningsSkill.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    assert.ok(copiedFm, "copied handoff-learnings/SKILL.md must have YAML frontmatter");
+    assert.doesNotMatch(
+      copiedFm[1],
+      /^name:/m,
+      "copied handoff-learnings/SKILL.md must omit name so Claude Code registers /handoff-learnings"
+    );
     assert.equal(fs.existsSync(path.join(target, "hooks", "handoff-config.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "lib", "config.js")), false);
     assert.ok(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")));
@@ -90,7 +110,16 @@ test("--dry-run makes zero filesystem changes", () => {
   try {
     const r = runInstall(["--target", target, "--dry-run"]);
     assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /handoff-learnings/);
     assert.deepEqual(fs.readdirSync(target), []);
+
+    assert.equal(runInstall(["--target", target]).status, 0);
+    const learningsSkill = path.join(target, "skills", "handoff-learnings", "SKILL.md");
+    assert.ok(fs.existsSync(learningsSkill));
+    const dryUninstall = runInstall(["--target", target, "--uninstall", "--dry-run"]);
+    assert.equal(dryUninstall.status, 0, dryUninstall.stderr);
+    assert.match(dryUninstall.stdout, /\[dry-run\] remove.*handoff-learnings/);
+    assert.ok(fs.existsSync(learningsSkill));
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
@@ -125,14 +154,20 @@ test("--uninstall removes only handoff files and hook entries", () => {
     const autoNoteFile = path.join(autoNoteDir, "0123456789abcdef.md");
     fs.mkdirSync(autoNoteDir, { recursive: true });
     fs.writeFileSync(autoNoteFile, "keep auto note\n", "utf8");
+    const lessonsDir = path.join(target, "handoff", "lessons");
+    const lessonsState = path.join(lessonsDir, "state.json");
+    fs.mkdirSync(lessonsDir, { recursive: true });
+    fs.writeFileSync(lessonsState, "{\"lastScanAt\":null,\"accepted\":[],\"rejected\":[]}\n", "utf8");
     assert.equal(runInstall(["--target", target, "--uninstall"]).status, 0);
 
     assert.equal(fs.existsSync(path.join(target, "skills", "handoff")), false);
+    assert.equal(fs.existsSync(path.join(target, "skills", "handoff-learnings")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "handoff-config.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "session-length-guard.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "resume-pointer.js")), false);
     assert.equal(fs.existsSync(path.join(target, "hooks", "auto-save.js")), false);
     assert.equal(fs.existsSync(autoNoteFile), true, "uninstall must keep auto-saved notes");
+    assert.equal(fs.existsSync(lessonsState), true, "uninstall must keep saved lessons");
     const settings = JSON.parse(fs.readFileSync(sp, "utf8"));
     assert.equal(settings.hooks.PreToolUse.length, 1);
     assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, "echo keep-me");
@@ -396,5 +431,34 @@ test("--no-auto-save omits auto-save hook and removes prior install while preser
     assert.equal(settings.hooks.PreCompact, undefined);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test("refuses a settings.json whose hooks have an unexpected shape and leaves it untouched", () => {
+  const foreign = { type: "command", command: "other-tool" };
+  const cases = [
+    { hooks: { PreToolUse: foreign } },
+    { hooks: { SessionStart: foreign } },
+    { hooks: { PreCompact: "other-tool" } },
+    { hooks: [foreign] },
+    { hooks: "other-tool" },
+  ];
+  for (const data of cases) {
+    const target = makeTarget();
+    try {
+      const sp = path.join(target, "settings.json");
+      const raw = JSON.stringify(data);
+      fs.writeFileSync(sp, raw);
+      for (const extra of [[], ["--uninstall"]]) {
+        const r = runInstall(["--target", target, ...extra]);
+        assert.notEqual(r.status, 0, `${raw} ${extra}`);
+        assert.match(r.stderr, /Refusing to modify/);
+        assert.equal(fs.readFileSync(sp, "utf8"), raw);
+      }
+      // Refused before anything else is written
+      assert.deepEqual(fs.readdirSync(target), ["settings.json"]);
+    } finally {
+      fs.rmSync(target, { recursive: true, force: true });
+    }
   }
 });

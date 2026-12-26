@@ -1,6 +1,6 @@
 # Configuration
 
-Zero configuration works out of the box. Every behaviour is controlled by the 18 keys below, validated strictly per key with schema definition in `schema/config.schema.json`.
+Zero configuration works out of the box. Every behaviour is controlled by the 20 keys below, validated strictly per key with schema definition in `schema/config.schema.json`.
 
 ## Precedence
 
@@ -12,6 +12,8 @@ Sources are evaluated per key from highest priority to lowest priority:
 4. **User config** (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/config.json`)
 5. **Built-in defaults**
 
+All agents share the same user config file (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/config.json`), project config file (`<projectRoot>/.handoff/config.json`), and auto-save folder (`<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/auto/`). When `hooks/agent-hook.js` runs for Codex CLI, Antigravity, or Copilot CLI, it removes `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_ENTRYPOINT` before loading config so an agent started from inside Claude Code does not inherit the wrong session's settings.
+
 If a higher-priority source supplies an invalid value (wrong type, unknown enum, non-positive or non-integer token count, empty `handoffDir`, or a project-restricted setting), that value is ignored and evaluation falls through to the next valid source, or to the key's default if no source provides a valid value. Invalid values never crash a hook.
 
 Malformed JSON files or non-object `gate` / `messages` values are treated as `{}`.
@@ -20,6 +22,8 @@ Malformed JSON files or non-object `gate` / `messages` values are treated as `{}
 
 A cloned repository's `.handoff/config.json` must not silently loosen the block gate. When reading from **project config**, these values are ignored so user config, plugin options, and environment variables remain in control:
 
+- `learnings`
+- `learningsEveryDays`
 - `extraShell`
 - `gate.allowTools`
 - `handoffDir` when it resolves outside `projectRoot` (for example `../outside` or an absolute path outside the project)
@@ -31,9 +35,11 @@ Relative paths that remain inside `projectRoot` (for example `notes/handoff`) ar
 
 | Key | Env var | Plugin option | Type | Default | Project allowed | Description |
 | --- | --- | --- | --- | --- | --- | --- |
-| `enabled` | `HANDOFF_ENABLED` | `CLAUDE_PLUGIN_OPTION_ENABLED` | `boolean` | `true` | yes | Enable or disable both guard and resume hooks. |
+| `enabled` | `HANDOFF_ENABLED` | `CLAUDE_PLUGIN_OPTION_ENABLED` | `boolean` | `true` | yes | Enable or disable all hooks (guard, resume pointer, and auto-save). |
 | `resume` | `HANDOFF_RESUME` | `CLAUDE_PLUGIN_OPTION_RESUME` | `boolean` | `true` | yes | Emit a one-line resume pointer on `SessionStart` when a handoff file exists. |
 | `autoSave` | `HANDOFF_AUTO_SAVE` | `CLAUDE_PLUGIN_OPTION_AUTO_SAVE` | `boolean` | `true` | yes | Auto-save a redacted session summary on `SessionEnd` and `PreCompact` when `/handoff` was not run. |
+| `learnings` | `HANDOFF_LEARNINGS` | `CLAUDE_PLUGIN_OPTION_LEARNINGS` | `boolean` | `false` | no | Remind on `SessionStart` when a command review is due. The command always works when this is `false`. |
+| `learningsEveryDays` | `HANDOFF_LEARNINGS_EVERY_DAYS` | `CLAUDE_PLUGIN_OPTION_LEARNINGS_EVERY_DAYS` | integer `1` to `90` | `7` | no | Whole number of days between command review reminders when `learnings` is `true`. |
 | `layout` | `HANDOFF_LAYOUT` | `CLAUDE_PLUGIN_OPTION_LAYOUT` | `"default" \| "obsidian"` | `"default"` (auto-detects `"obsidian"` if `obsidian-memory/` exists) | yes | Handoff directory layout. |
 | `handoffDir` | `HANDOFF_DIR` | `CLAUDE_PLUGIN_OPTION_HANDOFF_DIR` | `string` (non-empty) | `".handoff"` (`"obsidian-memory"` for obsidian layout) | inside `projectRoot` only | Handoff directory path. |
 | `mode` | `HANDOFF_MODE` | `CLAUDE_PLUGIN_OPTION_MODE` | `"block" \| "warn"` | `"block"` | yes | Block non-handoff tools at `blockTokens`, or warn only. |
@@ -56,6 +62,12 @@ Relative paths that remain inside `projectRoot` (for example `notes/handoff`) ar
 - In environment variables and plugin options, booleans accept `"true"` or `"false"` (case-insensitive), token counts accept digit-only positive integers, and string arrays accept comma-separated strings.
 - `wrapTokens` is clamped to `<= blockTokens`, and `warnTokens` is clamped to `<= wrapTokens`.
 
+## Models with a smaller context window
+
+The defaults are fixed token counts, the same for every agent and model. If your model's context window is close to or below 150k, lower all three numbers so the pause comes before the window is full. For example, for a 128k window: `warnTokens` 50000, `wrapTokens` 65000, `blockTokens` 75000.
+
+The user config file applies to every agent. To change one agent only, set `HANDOFF_WARN_TOKENS`, `HANDOFF_WRAP_TOKENS` and `HANDOFF_BLOCK_TOKENS` in the environment that agent starts from.
+
 ## Message placeholders
 
 Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty templates use single-pass replacement (substituted values are never re-expanded; unknown placeholders are left unchanged):
@@ -67,11 +79,20 @@ Empty strings (`""`) in `messages.*` preserve the built-in wording. Non-empty te
 
 ## Plugin `userConfig` options
 
-`.claude-plugin/plugin.json` exposes the core scalar options through `userConfig` (all `required: false`): `enabled`, `resume`, `auto_save`, `mode`, `layout`, `handoff_dir`, `warn_tokens`, `wrap_tokens`, `block_tokens`, and `step_tokens`. Claude Code exports these to hooks as `CLAUDE_PLUGIN_OPTION_<UPPER_KEY>`.
+`.claude-plugin/plugin.json` exposes the core scalar options through `userConfig` (all `required: false`): `enabled`, `resume`, `auto_save`, `learnings`, `learnings_every_days`, `mode`, `layout`, `handoff_dir`, `warn_tokens`, `wrap_tokens`, `block_tokens`, and `step_tokens`. Claude Code exports these to hooks as `CLAUDE_PLUGIN_OPTION_<UPPER_KEY>`.
 
 - `layout`, `handoff_dir`, and `block_tokens` intentionally omit a static `default` so auto-detection (`obsidian-memory/`), layout-derived directory names, and `sdk*` headless defaults (`200000`) continue to work when left unset.
 - Array keys (`extraShell`, `gate.allowTools`) are omitted because `userConfig` only supports `string`, `number`, `boolean`, `directory`, and `file` input types.
 - `gate.exemptSubagents` and message-template keys (`messages.*`) are configured via JSON files or environment variables to keep the interactive plugin prompt focused on the primary options.
+
+## Local data and privacy
+
+- **Transcripts read (read-only):** `handoff stats` and `handoff learnings scan` read `.jsonl` files under `<CLAUDE_CONFIG_DIR || ~/.claude>/projects/`. `auto-save.js` and `session-length-guard.js` read the active session transcript. `resume-pointer.js` never scans transcripts.
+- **State saved locally:**
+  - Auto-saved fallback summaries: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/auto/<hash>.md` (mode `0600`, 14-day retention, kept on uninstall).
+  - Learnings decisions and last scan time: `<CLAUDE_CONFIG_DIR || ~/.claude>/handoff/lessons/state.json` (directory mode `0700`, file mode `0600`, atomic writes, kept on uninstall). Review reports (`report-YYYY-MM-DD.md`, with redacted examples) are saved in the same folder. Session ids are not saved; unreadable or invalid files are reported and never overwritten.
+- **Nothing leaves the machine:** hooks and CLI commands make no network requests; `scan`, `list`, `accept`, `reject`, and `remove` make no model calls.
+- **Approval required:** every learned rule, script, or hook needs your approval before anything is saved or changed. `accept` never creates or runs script/hook files.
 
 Official references:
 - Plugins reference (`userConfig` and `CLAUDE_PLUGIN_OPTION_*`): https://code.claude.com/docs/en/plugins-reference

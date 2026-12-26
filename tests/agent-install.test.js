@@ -51,6 +51,8 @@ for (const agent of EXPECTED_AGENTS) {
       }
 
       const agentRoot = path.join(cwd, agent.skillDir.split("/")[0]);
+      assert.equal(fs.existsSync(path.join(agentRoot, "skills", "handoff-learnings")), false);
+      assert.equal(fs.existsSync(path.join(agentRoot, "skills", "learnings")), false);
       assert.equal(fs.existsSync(path.join(agentRoot, "hooks")), false);
       assert.equal(fs.existsSync(path.join(agentRoot, "settings.json")), false);
     } finally {
@@ -160,18 +162,34 @@ test("unknown, unverified, or missing --agent value exits non-zero and lists val
   }
 });
 
-test("docs/AGENT-SUPPORT.md documents every agent with location, token guard, official URL, and date checked", () => {
+test("docs/AGENT-SUPPORT.md documents every agent with feature table, official URL, date checked, and adapter caveats", () => {
   assert.ok(fs.existsSync(DOC_PATH), "docs/AGENT-SUPPORT.md must exist");
   const doc = fs.readFileSync(DOC_PATH, "utf8");
-  assert.match(doc, /token warnings and the gate work in Claude Code only/i);
+  assert.doesNotMatch(
+    doc,
+    /token warnings and the gate work in Claude Code only/i,
+    "docs/AGENT-SUPPORT.md must no longer claim token warnings and the gate work in Claude Code only"
+  );
+  assert.match(doc, /made-up input/i, "docs/AGENT-SUPPORT.md must state adapters were tested with made-up input");
+  assert.match(doc, /transcript format/i, "docs/AGENT-SUPPORT.md must warn about transcript format stability");
 
   const tableRows = doc.split(/\r?\n/).filter((line) => line.startsWith("|"));
-  for (const agent of EXPECTED_AGENTS) {
+  const header = tableRows.find((line) => /Skill/i.test(line) && /Auto-save/i.test(line) && /Resume pointer/i.test(line));
+  assert.ok(header, "missing feature table header in docs/AGENT-SUPPORT.md");
+
+  for (const agent of [{ label: "Claude Code" }, ...EXPECTED_AGENTS]) {
     const row = tableRows.find((line) => line.includes(agent.label));
-    assert.ok(row, `missing table row for ${agent.label}`);
-    assert.ok(row.includes(agent.skillDir), `row for ${agent.label} missing ${agent.skillDir}`);
+    assert.ok(row, `missing feature table row for ${agent.label}`);
+    const cells = row.split("|").slice(1, -1).map((c) => c.trim());
+    assert.ok(cells.length >= 10, `feature table row for ${agent.label} missing columns: ${row}`);
+    for (const val of cells.slice(2, 8)) {
+      assert.match(val, /^(yes|no|not verified)\b/i, `invalid feature cell "${val}" for ${agent.label}`);
+    }
     assert.match(row, /https:\/\//, `row for ${agent.label} missing official doc URL`);
     assert.match(row, /\b\d{4}-\d{2}-\d{2}\b/, `row for ${agent.label} missing ISO date checked`);
-    assert.match(row, /\bNo\b/i, `row for ${agent.label} should state token guard does not work`);
+  }
+
+  for (const agent of EXPECTED_AGENTS) {
+    assert.ok(doc.includes(agent.skillDir), `docs/AGENT-SUPPORT.md missing skill path ${agent.skillDir} for ${agent.label}`);
   }
 });
